@@ -50,6 +50,11 @@ _KNOWN: dict[str, tuple[str, str | None, str]] = {
     "Bahrain": ("BHR", "bh", "#CE1126"),
     "Saudi Arabia": ("KSA", "sa", "#006C35"),
     "Thailand": ("THA", "th", "#2D2A4A"),
+    "Bhutan": ("BHU", "bt", "#FF4E12"),
+    "Maldives": ("MDV", "mv", "#007E3A"),
+    "Cambodia": ("CAM", "kh", "#032EA1"),
+    "Myanmar": ("MYA", "mm", "#34B233"),
+    "China": ("CHN", "cn", "#DE2910"),
     "Denmark": ("DEN", "dk", "#C8102E"),
     "Austria": ("AUT", "at", "#ED2939"),
     "Spain": ("ESP", "es", "#AA151B"),
@@ -95,11 +100,28 @@ def _derived_code(name: str) -> str:
     return name[:3].upper()
 
 
+_BY_LOWER = {name.lower(): entry for name, entry in _KNOWN.items()}
+# "Uganda Women", "Nepal A", "India U19": the nation's flag and colour, with the side kept in the name
+_SIDE_SUFFIXES = (" women", " a", " u19", " under-19s", " under 19s", " emerging", " xi")
+
+
+def _lookup(name: str) -> tuple[str, str | None, str] | None:
+    key = " ".join(name.lower().split())
+    if key in _BY_LOWER:
+        return _BY_LOWER[key]
+    for suffix in _SIDE_SUFFIXES:
+        if key.endswith(suffix) and key.removesuffix(suffix) in _BY_LOWER:
+            code, flag, colour = _BY_LOWER[key.removesuffix(suffix)]
+            return (code + ("-W" if suffix == " women" else ""), flag, colour) if flag else None
+    return None
+
+
 def team_for(name: str) -> Team:
-    if name in _KNOWN:
-        code, flag, colour = _KNOWN[name]
+    known = _lookup(name)
+    if known is not None:
+        code, flag, colour = known
         return Team(code=code, name=name, flag=flag, color=colour)
-    digest = int(hashlib.sha1(name.encode()).hexdigest(), 16)
+    digest = int(hashlib.sha1(name.lower().encode()).hexdigest(), 16)
     return Team(
         code=_derived_code(name),
         name=name,

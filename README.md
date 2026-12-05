@@ -40,10 +40,29 @@ npm install
 cp .env.example .env          # point EXPO_PUBLIC_API_BASE_URL at your backend
 npx expo start                # scan the QR code with Expo Go, or press a / i / w
 npm run typecheck
+npm run lint
+npm run format:check          # Prettier; `npm run format` rewrites
 npm run export:web            # static web build in mobile/dist
 ```
 
 On a physical phone, use your computer's LAN IP in `EXPO_PUBLIC_API_BASE_URL`, not `localhost`.
+
+App structure (Expo SDK 58, Expo Router; every library runs in Expo Go):
+
+```
+app/_layout.tsx            fonts (Inter, Barlow Condensed), splash, TanStack Query, server warm-up call
+app/index.tsx              Home: All Live Now carousel, Live / Upcoming / Replays feed
+app/match/[id]/_layout.tsx match header ("Switch match") and the Pulse, Catch up, Players, Explain tabs
+src/api/                   typed client (mirrors backend/app/models.py), queries, refetch on focus/reconnect
+src/components/            match card, team badge (flag or monogram), tension pill/bar, skeletons, states
+src/state/settings.ts      language, tone, haptics, alerts (Zustand, persisted with AsyncStorage)
+src/theme/                 design tokens: colours, tension colour bands, type scale, spacing, durations
+```
+
+Home sorts by tension (hottest first); cards above 70 get a slow orange edge glow, live cards a pulsing
+dot, score-level matches a "Limited coverage, AI brief available" note. When nothing is live the carousel
+shows the most gripping replays. Loading shows skeletons (and a "waking up the server" hint after 4 s),
+with pull-to-refresh and friendly empty, error and offline states. Animations respect reduce motion.
 
 ## Environment variables
 
@@ -148,7 +167,10 @@ Replays always work. Live providers join when their key is set in `backend/.env`
   the official docs: `currentMatches` and `match_info` (`score: [{r, w, o, inning}]`, `teams`, `status`,
   `tossWinner`...). The free plan has no ball-by-ball, so these matches are **score-level**: Tension,
   Why it matters and Catch me up work; the over strip, worm moments, timeline and player cards are
-  hidden (`capabilities.ball_by_ball = false`, `coverage = "score"`). Only T20 matches are listed.
+  hidden (`capabilities.ball_by_ball = false`, `coverage = "score"`). Checked against real responses:
+  results come in 25-row pages (up to 3 pages, one hit each), innings labels vary in case, and
+  `matchType: "t20"` also marks 50-over and short-format games, so only matches whose series name says
+  T20 (or a known T20 league) and with no innings past 20 overs are listed.
 - **Sportmonks** (`SPORTMONKS_API_KEY`): not wired yet. Its public docs do not publish the fields of the
   `runs`/`balls` includes, and we do not guess field names. With a key (the free plan covers T20Is)
   the shapes can be captured from real responses and the provider added behind the same interface.

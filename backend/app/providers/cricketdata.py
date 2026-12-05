@@ -7,6 +7,10 @@ Built only on fields shown in the official docs (cricketdata.org/how-to-use-cric
   match:    {"id", "name", "matchType", "status", "venue", "date", "dateTimeGMT", "teams": [..],
              "score": [{"r", "w", "o", "inning": "<Team> Inning 1"}], "series_id", "fantasyEnabled"}
   match_info adds "tossWinner", "tossChoice", "matchWinner".
+Real responses (checked with a key) add "matchStarted", "matchEnded", "teamInfo", "bbbEnabled", page at
+25 rows ("offset", "info.totalRows"), write innings labels in any case and label the second innings
+"<Team A>,<Team B> Inning 1". matchType "t20" also covers 50-over qualifiers, 15-over and 9-over leagues,
+so the T20 filter also looks at the series name and the overs bowled.
 Ball-by-ball is a paid add-on, so this provider is score-level: no timeline, no player cards.
 One currentMatches hit serves the list and the live state of every match; the shared LiveFetcher
 caches it, charges the daily budget and serves a stale copy when the budget or the API runs out.
@@ -39,7 +43,21 @@ ID_PREFIX = "cd-"
 LIST_TTL = 60.0
 INFO_TTL = 300.0
 HISTORY_TTL = 12 * 3600.0
+PAGE_SIZE = 25
+MAX_PAGES = 3  # each page is one hit; currently running matches rarely need more than 75 rows
 FINISHED_WORDS = (" won ", "won by", "tied", "no result", "abandoned", "match drawn")
+T20_HINTS = (
+    "t20",
+    "premier league",
+    "big bash",
+    "super smash",
+    "sa20",
+    "the blast",
+    "super league",
+    "major league cricket",
+    "global super",
+    "max60",
+)
 
 
 def _check(payload: Any) -> None:
@@ -48,18 +66,44 @@ def _check(payload: Any) -> None:
         raise ProviderError(f"cricketdata: {reason}")
 
 
-def _innings_team(inning: str) -> str:
-    return inning.rsplit(" Inning", 1)[0].strip()
+def _innings(match: dict[str, Any]) -> list[tuple[str, int, int, float]]:
+    """(batting team as named in `teams`, runs, wickets, overs) for the first two innings."""
+    teams = [str(t) for t in match.get("teams") or []]
+    by_lower = {t.lower(): t for t in teams}
+    result: list[tuple[str, int, int, float]] = []
+    for entry in [e for e in match.get("score") or [] if isinstance(e, dict)][:2]:
+        label = str(entry.get("inning", "")).rsplit(" Inning", 1)[0].strip()
+        team = by_lower.get(label.lower())
+        if team is None:  # "Team A,Team B" or an unknown spelling: the side that has not batted yet
+            batted = {r[0] for r in result}
+            options = [t for t in teams if t not in batted]
+            team = options[0] if options else label
+        result.append((team, int(entry.get("r", 0)), int(entry.get("w", 0)), float(entry.get("o", 0))))
+    return result
+
+
+def _is_t20(match: dict[str, Any]) -> bool:
+    if str(match.get("matchType", "")).lower() != "t20" or not match.get("id"):
+        return False
+    name = str(match.get("name", "")).lower()
+    return any(hint in name for hint in T20_HINTS) and all(o <= 20 for _, _, _, o in _innings(match))
 
 
 def _is_finished(match: dict[str, Any]) -> bool:
+    if match.get("matchEnded") is True or match.get("matchWinner"):
+        return True
     status = f" {str(match.get('status', '')).lower()} "
-    return bool(match.get("matchWinner")) or any(word in status for word in FINISHED_WORDS)
+    return any(word in status for word in FINISHED_WORDS)
+
+
+def _is_upcoming(match: dict[str, Any]) -> bool:
+    return match.get("matchStarted") is False or not _innings(match)
 
 
 def _tournament(match: dict[str, Any]) -> str:
-    name = str(match.get("name", ""))
-    return name.split(", ", 1)[1] if ", " in name else "T20"
+    """ "A vs B, 4th Match, Some T20I Series, 2026" -> "Some T20I Series, 2026"."""
+    parts = str(match.get("name", "")).split(", ")
+    return ", ".join(parts[2:]) if len(parts) >= 3 else (parts[1] if len(parts) == 2 else "T20")
 
 
 class CricketDataProvider(MatchProvider):
@@ -73,25 +117,41 @@ class CricketDataProvider(MatchProvider):
     def owns(self, match_id: str) -> bool:
         return match_id.startswith(ID_PREFIX)
 
-    async def _get(self, endpoint: str, cache_key: str, ttl: float, **params: Any) -> tuple[Any, bool]:
+    async def _get(
+        self, endpoint: str, cache_key: str, ttl: float, offset: int = 0, **params: Any
+    ) -> tuple[Any, dict[str, Any], bool]:
         result = await self._fetcher.get_json(
             self.name,
             cache_key,
             f"{BASE_URL}/{endpoint}",
-            {"apikey": self._key, "offset": 0, **params},
+            {"apikey": self._key, "offset": offset, **params},
             ttl,
             _check,
         )
         budget = self._fetcher.budget(self.name)
-        info = result.data.get("info", {})
+        info = result.data.get("info") or {}
         if budget is not None and not result.stale and isinstance(info.get("hitsToday"), int):
             await budget.sync(info["hitsToday"])
-        return result.data.get("data"), result.stale
+        return result.data.get("data"), info, result.stale
 
     async def _current(self) -> tuple[list[dict[str, Any]], bool]:
-        data, stale = await self._get("currentMatches", "currentMatches", LIST_TTL)
-        matches = [m for m in data or [] if str(m.get("matchType", "")).lower() == "t20" and m.get("id")]
-        return matches, stale
+        rows: list[dict[str, Any]] = []
+        any_stale = False
+        for page in range(MAX_PAGES):
+            offset = page * PAGE_SIZE
+            try:
+                key = f"currentMatches:{offset}"
+                data, info, stale = await self._get("currentMatches", key, LIST_TTL, offset)
+            except ProviderError:
+                if page == 0:
+                    raise
+                break  # later pages are a bonus; the first page alone still lists something
+            rows += [m for m in data or [] if isinstance(m, dict)]
+            any_stale = any_stale or stale
+            total = info.get("totalRows")
+            if not isinstance(total, int) or offset + PAGE_SIZE >= total:
+                break
+        return [m for m in rows if _is_t20(m)], any_stale
 
     async def _find(self, match_id: str) -> tuple[dict[str, Any], bool]:
         guid = match_id.removeprefix(ID_PREFIX)
@@ -99,7 +159,7 @@ class CricketDataProvider(MatchProvider):
         for match in current:
             if match["id"] == guid:
                 return match, stale
-        data, stale = await self._get("match_info", f"match_info:{guid}", INFO_TTL, id=guid)
+        data, _, stale = await self._get("match_info", f"match_info:{guid}", INFO_TTL, id=guid)
         if not data:
             raise MatchNotFound(match_id)
         return data, stale
@@ -128,9 +188,9 @@ class CricketDataProvider(MatchProvider):
         )
 
     async def _state_from(self, match_id: str, match: dict[str, Any], stale: bool) -> LiveState:
-        scores = [s for s in match.get("score") or [] if isinstance(s, dict)]
+        innings_list = _innings(match)
         finished = _is_finished(match)
-        if not scores:
+        if _is_upcoming(match) and not finished:
             teams = match.get("teams") or ["", ""]
             return LiveState(
                 match_id=match_id,
@@ -147,12 +207,12 @@ class CricketDataProvider(MatchProvider):
                 status_line=str(match.get("status") or "Yet to start"),
                 stale=stale,
             )
-        innings = min(len(scores), 2)
-        current = scores[innings - 1]
-        team_name = _innings_team(str(current.get("inning", "")))
-        legal = min(120, overs_to_balls(float(current.get("o", 0))))
-        score, wickets = int(current.get("r", 0)), int(current.get("w", 0))
-        target = int(scores[0].get("r", 0)) + 1 if innings == 2 else None
+        if not innings_list:
+            raise MatchNotFound(match_id)  # finished without a score: abandoned
+        innings = len(innings_list)
+        team_name, score, wickets, overs = innings_list[-1]
+        legal = min(120, overs_to_balls(overs))
+        target = innings_list[0][1] + 1 if innings == 2 else None
 
         history = await self._history(match_id)
         snap, detected = analyse_score(
@@ -253,20 +313,20 @@ class CricketDataProvider(MatchProvider):
 
     async def get_match_info(self, match_id: str) -> MatchInfo:
         guid = match_id.removeprefix(ID_PREFIX)
-        data, stale = await self._get("match_info", f"match_info:{guid}", INFO_TTL, id=guid)
+        data, _, stale = await self._get("match_info", f"match_info:{guid}", INFO_TTL, id=guid)
         if not data:
             raise MatchNotFound(match_id)
         state = await self.get_state(match_id)
         teams = [team_for(t) for t in data.get("teams", [])[:2]]
-        scores = [s for s in data.get("score") or [] if isinstance(s, dict)]
+        innings_list = _innings(data)
         first = None
-        if scores:
-            fi = scores[0]
+        if innings_list:
+            fi_team, fi_runs, fi_wickets, fi_overs = innings_list[0]
             first = FirstInningsSummary(
-                team=team_for(_innings_team(str(fi.get("inning", "")))).code,
-                score=int(fi.get("r", 0)),
-                wickets=int(fi.get("w", 0)),
-                overs=completed_overs(overs_label(min(120, overs_to_balls(float(fi.get("o", 0)))))),
+                team=team_for(fi_team).code,
+                score=fi_runs,
+                wickets=fi_wickets,
+                overs=completed_overs(overs_label(min(120, overs_to_balls(fi_overs)))),
             )
         toss = None
         if data.get("tossWinner"):

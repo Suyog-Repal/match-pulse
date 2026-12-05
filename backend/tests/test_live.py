@@ -1,4 +1,9 @@
-"""Live provider tests against a mock CricketData.org API (response shapes from its official docs)."""
+"""Live provider tests against a mock CricketData.org API.
+
+Shapes follow the official docs plus what real responses showed: lowercase innings labels, the second
+innings labelled "<A>,<B> Inning 1", matchStarted/matchEnded flags, 25-row pages, and matchType "t20"
+on matches that are not 20-over games.
+"""
 
 from collections.abc import Iterator
 from typing import Any
@@ -25,11 +30,21 @@ CHASE_ID = "11111111-1111-1111-1111-111111111111"
 UPCOMING_ID = "22222222-2222-2222-2222-222222222222"
 
 
-def _match(guid: str, score: list[dict[str, Any]], status: str, match_type: str = "t20") -> dict[str, Any]:
+def _match(
+    guid: str,
+    score: list[dict[str, Any]],
+    status: str,
+    match_type: str = "t20",
+    name: str = "Nepal vs Oman, 3rd Match, Gelephu Mens T20I Series, 2026",
+    started: bool = True,
+    ended: bool = False,
+) -> dict[str, Any]:
     return {
         "id": guid,
-        "name": "Nepal vs Oman, 3rd Match",
+        "name": name,
         "matchType": match_type,
+        "matchStarted": started,
+        "matchEnded": ended,
         "status": status,
         "venue": "Tribhuvan University Ground, Kirtipur",
         "date": "2026-12-06",
@@ -41,13 +56,11 @@ def _match(guid: str, score: list[dict[str, Any]], status: str, match_type: str 
     }
 
 
-def _envelope(data: Any, hits: int = 3, status: str = "success") -> dict[str, Any]:
-    return {
-        "apikey": "test",
-        "data": data,
-        "status": status,
-        "info": {"hitsToday": hits, "hitsLimit": 100, "credits": 0, "server": 18, "queryTime": 10},
-    }
+def _envelope(data: Any, hits: int = 3, total: int | None = None) -> dict[str, Any]:
+    info: dict[str, Any] = {"hitsToday": hits, "hitsLimit": 100, "credits": 0, "server": 18, "queryTime": 10}
+    if total is not None:
+        info |= {"offsetRows": 0, "totalRows": total}
+    return {"apikey": "test", "data": data, "status": "success", "info": info}
 
 
 class FakeCricketData:
@@ -63,20 +76,38 @@ class FakeCricketData:
         live = _match(
             CHASE_ID,
             [
-                {"r": 158, "w": 6, "o": 20, "inning": "Nepal Inning 1"},
-                {**self.chase, "inning": "Oman Inning 1"},
+                {"r": 158, "w": 6, "o": 20, "inning": "nepal Inning 1"},
+                {**self.chase, "inning": "Nepal,Oman Inning 1"},
             ],
             "Oman need 39 runs",
         )
-        upcoming = _match(UPCOMING_ID, [], "Match starts at Dec 07, 09:15 GMT")
+        upcoming = _match(UPCOMING_ID, [], "Match starts at Dec 07, 09:15 GMT", started=False)
         odi = _match(
             "33333333-3333-3333-3333-333333333333",
             [{"r": 10, "w": 0, "o": 2, "inning": "X Inning 1"}],
             "",
             "odi",
         )
-        finished = _match("44444444-4444-4444-4444-444444444444", [], "Nepal won by 5 runs")
-        return [live, upcoming, odi, finished]
+        fifty_over = _match(
+            "55555555-5555-5555-5555-555555555555",
+            [{"r": 172, "w": 10, "o": 48, "inning": "Canada Inning 1"}],
+            "Kuwait need 173 runs",
+            name="Kuwait vs Canada, 4th Match, ICC Cricket World Cup Qualifier Play-off 2026",
+        )
+        softball = _match(
+            "66666666-6666-6666-6666-666666666666",
+            [{"r": 59, "w": 9, "o": 9, "inning": "Assam Rhinos Inning 1"}],
+            "Assam Rhinos opt to bat",
+            name="Chola Kings vs Assam Rhinos, 41st Match, Indian Softball Cricket League 2026",
+        )
+        finished = _match(
+            "44444444-4444-4444-4444-444444444444",
+            [{"r": 154, "w": 8, "o": 20, "inning": "nepal Inning 1"}],
+            "Nepal won by 5 runs",
+            ended=True,
+        )
+        # the live chase sits on the second page, as the real live match did
+        return [odi, fifty_over, softball, finished] + [finished] * 21 + [live, upcoming]
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.calls += 1
@@ -86,7 +117,11 @@ class FakeCricketData:
             return httpx.Response(200, json=self.fail)
         assert request.url.params["apikey"] == "test-key"
         if request.url.path.endswith("/currentMatches"):
-            return httpx.Response(200, json=_envelope(self.current(), self.hits_today))
+            rows = self.current()
+            offset = int(request.url.params["offset"])
+            page = rows[offset : offset + 25]
+            hits = self.hits_today + self.calls  # the real counter includes this call
+            return httpx.Response(200, json=_envelope(page, hits, total=len(rows)))
         if request.url.path.endswith("/match_info"):
             match = next((m for m in self.current() if m["id"] == request.url.params["id"]), None)
             if match is None:
@@ -140,9 +175,8 @@ def test_list_merges_live_and_replays(live_client: TestClient, fake: FakeCricket
     matches = live_client.get("/v1/matches").json()
     ids = [m["id"] for m in matches]
     assert f"cd-{CHASE_ID}" in ids and f"cd-{UPCOMING_ID}" in ids
-    assert not any(
-        i.startswith("cd-3333") or i.startswith("cd-4444") for i in ids
-    )  # ODI and finished dropped
+    dropped = ("cd-3333", "cd-4444", "cd-5555", "cd-6666")  # ODI, finished, 50-over and 9-over games
+    assert not any(i.startswith(dropped) for i in ids)
     assert [m["tension"] for m in matches] == sorted((m["tension"] for m in matches), reverse=True)
     live = next(m for m in matches if m["id"] == f"cd-{CHASE_ID}")
     assert live["status"] == "live" and live["coverage"] == "score"
@@ -150,7 +184,7 @@ def test_list_merges_live_and_replays(live_client: TestClient, fake: FakeCricket
     assert [m["id"] for m in live_client.get("/v1/matches", params={"status": "upcoming"}).json()] == [
         f"cd-{UPCOMING_ID}"
     ]
-    assert fake.calls == 1  # one hit served the whole list
+    assert fake.calls == 2  # two pages served the whole list, and the filtered list was then cached
 
 
 def test_score_level_state_info_and_graceful_gaps(live_client: TestClient) -> None:
@@ -163,6 +197,7 @@ def test_score_level_state_info_and_graceful_gaps(live_client: TestClient) -> No
     info = live_client.get(f"/v1/matches/cd-{CHASE_ID}").json()
     assert info["capabilities"] == {"ball_by_ball": False, "live": True}
     assert info["toss"] == {"winner": "OMA", "decision": "bowl"}
+    assert state["batting"] == "OMA"  # from the "Nepal,Oman Inning 1" label
     assert info["first_innings"]["score"] == 158 and info["first_innings"]["overs"] == "20"
     assert info["teams"][0]["flag"] == "np"
 
@@ -175,10 +210,11 @@ def test_score_level_state_info_and_graceful_gaps(live_client: TestClient) -> No
 @pytest.mark.anyio
 async def test_low_budget_stretches_cache_lifetime(fake: FakeCricketData, no_cache_ttl: None) -> None:
     service, budget = _service(fake, budget=10)
-    await budget.sync(8)
-    await service.get_state(f"cd-{CHASE_ID}")  # spends a hit; only 1 left, so the copy must last the day
+    fake.hits_today = 0
+    await budget.sync(7)
+    await service.get_state(f"cd-{CHASE_ID}")  # two pages, two hits: 1 left, so the copy must last the day
     await service.get_state(f"cd-{CHASE_ID}")
-    assert fake.calls == 1 and await budget.remaining() == 1
+    assert fake.calls == 2 and await budget.remaining() == 1
 
 
 @pytest.mark.anyio
@@ -232,7 +268,7 @@ async def test_budget_adopts_providers_hit_count(fake: FakeCricketData) -> None:
     fake.hits_today = 85
     service, budget = _service(fake)
     await service.list_matches()
-    assert await budget.used() == 85
+    assert await budget.used() == 85 + fake.calls
 
 
 @pytest.mark.anyio
