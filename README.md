@@ -64,6 +64,27 @@ dot, score-level matches a "Limited coverage, AI brief available" note. When not
 shows the most gripping replays. Loading shows skeletons (and a "waking up the server" hint after 4 s),
 with pull-to-refresh and friendly empty, error and offline states. Animations respect reduce motion.
 
+### The Pulse screen
+
+`useMatchFeed(matchId)` (`src/match/`) is the one source every match tab reads. In replay mode the
+timeline is downloaded once and a local clock (`replayClock.ts`, driven by `ReplayTicker` in the match
+layout) bowls about one ball every 1.2 s at 1x, 3x or 10x, so tabs always agree and replays run offline.
+Live matches poll `/state` every 25 s, plus `/timeline` when ball-by-ball data exists.
+
+- Sticky scoreboard (`ENG 148/5`, overs, target, the need line, LIVE/REPLAY, play/pause and speeds).
+- Tension Meter: semicircle gauge with a green-amber-red arc that springs to each new value (600 ms),
+  a slow glow from 70 and a gold shimmer when a match-deciding moment arrives.
+- This over (ball-level only): scorecard dots that pop in; dot ring, grey runs, blue four, green six,
+  red wicket, wide and no-ball pills.
+- Why it matters: the latest moment's line in the fan's language, animated in; a banner slides down for
+  4 s on every tab when a new moment is reached.
+- Tension worm (ball-level only) across 20 overs, so its width never hints at how the match ends; tap
+  near a marker to read that moment. Key moments feed, newest first, with the tension change.
+- Next big moment (replays) jumps to the next moment and shows the tension it reaches; Watch again at
+  the end. A six bursts green behind the gauge and a wicket flashes the screen edge (each under 800 ms,
+  only for balls just bowled, not jumps); haptics follow a setting that is off by default.
+- Score-level matches keep the gauge, alerts and moments, hide the over strip and worm, and say why.
+
 ## Environment variables
 
 | Variable | Where | Purpose |

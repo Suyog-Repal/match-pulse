@@ -7,9 +7,13 @@ import type { MatchSummary } from './types';
 
 const LIVE_REFRESH_MS = 30_000;
 
+export const LIVE_POLL_MS = 25_000;
+
 export const queryKeys = {
   matches: ['matches'] as const,
   match: (id: string) => ['match', id] as const,
+  timeline: (id: string) => ['timeline', id] as const,
+  state: (id: string) => ['state', id] as const,
 };
 
 export const queryClient = new QueryClient({
@@ -47,4 +51,26 @@ export function useMatches() {
 
 export function useMatchInfo(id: string) {
   return useQuery({ queryKey: queryKeys.match(id), queryFn: () => api.match(id), staleTime: 60_000 });
+}
+
+/** Ball-by-ball timeline. A replay never changes, so it is downloaded once; a live one is re-polled. */
+export function useTimeline(id: string, enabled: boolean, live: boolean) {
+  return useQuery({
+    queryKey: queryKeys.timeline(id),
+    queryFn: () => api.timeline(id),
+    enabled,
+    staleTime: live ? LIVE_POLL_MS : Infinity,
+    refetchInterval: live ? LIVE_POLL_MS : false,
+  });
+}
+
+/** Live state, polled every 25 seconds while the match is on. */
+export function useLiveState(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.state(id),
+    queryFn: () => api.state(id),
+    enabled,
+    staleTime: LIVE_POLL_MS - 5_000,
+    refetchInterval: (query) => (query.state.data?.finished ? false : LIVE_POLL_MS),
+  });
 }

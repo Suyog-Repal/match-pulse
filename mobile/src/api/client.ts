@@ -1,4 +1,11 @@
-import type { ApiErrorBody, LiveState, MatchInfo, MatchStatus, MatchSummary } from './types';
+import type {
+  ApiErrorBody,
+  LiveState,
+  MatchInfo,
+  MatchStatus,
+  MatchSummary,
+  TimelineResponse,
+} from './types';
 
 const DEFAULT_BASE_URL = 'http://localhost:8000/v1';
 const TIMEOUT_MS = 15_000; // generous: a sleeping free-tier server can take a while to wake up
@@ -56,5 +63,6 @@ export const api = {
     request<LiveState>(
       `/matches/${encodeURIComponent(id)}/state${ballIndex === undefined ? '' : `?ball_index=${ballIndex}`}`,
     ),
+  timeline: (id: string) => request<TimelineResponse>(`/matches/${encodeURIComponent(id)}/timeline`),
   health: () => request<{ status: string; version: string }>('/health'),
 };

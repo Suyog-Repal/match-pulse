@@ -6,10 +6,9 @@ import { colors } from '../theme/colors';
 import { TAP_TARGET, radius, space, type } from '../theme/tokens';
 import { BackIcon } from './icons';
 import { SkeletonBlock } from './Skeleton';
-import { StatusBadge } from './StatusBadge';
 import { TeamBadge } from './TeamBadge';
 
-/** Top bar of every match tab: "Switch match" back to Home, the two teams and the status badge. */
+/** Top bar of every match tab: "Switch match" back to Home and the two teams. */
 export function MatchHeader({ info, loading }: { info: MatchInfo | undefined; loading: boolean }) {
   const switchMatch = () => (router.canGoBack() ? router.back() : router.replace('/'));
   const [home, away] = info?.teams ?? [];
@@ -36,7 +35,8 @@ export function MatchHeader({ info, loading }: { info: MatchInfo | undefined; lo
       ) : (
         loading && <SkeletonBlock width={120} height={28} rounded={14} />
       )}
-      <View style={styles.badge}>{info && <StatusBadge status={info.status} />}</View>
+      {/* Balances the "Switch match" button so the teams stay centred; Pulse shows the status badge. */}
+      <View style={styles.balance} />
     </View>
   );
 }
@@ -62,5 +62,5 @@ const styles = StyleSheet.create({
   teams: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   codes: { ...type.code, fontSize: 18, color: colors.text },
   vs: { ...type.label, color: colors.muted },
-  badge: { minWidth: 72, alignItems: 'flex-end' },
+  balance: { width: 96 },
 });

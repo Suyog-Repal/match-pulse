@@ -2,19 +2,24 @@ import { Tabs, useLocalSearchParams } from 'expo-router';
 import { StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { useMatchInfo } from '../../../src/api/queries';
+import { AlertBanner } from '../../../src/components/pulse/AlertBanner';
 import { AskIcon, PlayersIcon, PulseIcon, StoryIcon } from '../../../src/components/icons';
 import { MatchHeader } from '../../../src/components/MatchHeader';
+import { ReplayTicker } from '../../../src/match/ReplayTicker';
+import { useMatchFeed } from '../../../src/match/useMatchFeed';
+import { useSettings } from '../../../src/state/settings';
 import { colors } from '../../../src/theme/colors';
 import { fonts } from '../../../src/theme/tokens';
 
 export default function MatchLayout() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { data: info, isPending } = useMatchInfo(id);
+  const feed = useMatchFeed(id);
+  const language = useSettings((s) => s.language);
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
-      <MatchHeader info={info} loading={isPending} />
+      <ReplayTicker matchId={id} />
+      <MatchHeader info={feed.info} loading={feed.isPending && !feed.info} />
       <Tabs
         screenOptions={{
           headerShown: false,
@@ -42,6 +47,7 @@ export default function MatchLayout() {
           options={{ title: 'Explain', tabBarIcon: ({ color }) => <AskIcon color={color} /> }}
         />
       </Tabs>
+      <AlertBanner moment={feed.latestMoment} language={language} />
     </SafeAreaView>
   );
 }

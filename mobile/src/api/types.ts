@@ -156,6 +156,12 @@ export interface LiveState {
   stale: boolean;
 }
 
+export interface TimelineResponse {
+  match_id: string;
+  balls: BallState[];
+  moments: Moment[];
+}
+
 export interface ApiErrorBody {
   error: { code: string; message: string };
 }
