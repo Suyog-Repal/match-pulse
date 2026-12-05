@@ -140,9 +140,33 @@ The LLM (Groq, OpenAI-compatible API) is only the storyteller:
 
 Checks: `pip install -r requirements-dev.txt`, then `ruff check .`, `mypy app scripts tests`, `pytest`.
 
+## Live data
+
+Replays always work. Live providers join when their key is set in `backend/.env`:
+
+- **CricketData.org** (`CRICKETDATA_API_KEY`, free plan of 100 hits a day). Built only on fields shown in
+  the official docs: `currentMatches` and `match_info` (`score: [{r, w, o, inning}]`, `teams`, `status`,
+  `tossWinner`...). The free plan has no ball-by-ball, so these matches are **score-level**: Tension,
+  Why it matters and Catch me up work; the over strip, worm moments, timeline and player cards are
+  hidden (`capabilities.ball_by_ball = false`, `coverage = "score"`). Only T20 matches are listed.
+- **Sportmonks** (`SPORTMONKS_API_KEY`): not wired yet. Its public docs do not publish the fields of the
+  `runs`/`balls` includes, and we do not guess field names. With a key (the free plan covers T20Is)
+  the shapes can be captured from real responses and the provider added behind the same interface.
+
+How live data is protected (`app/services/live_fetch.py`, `budget.py`):
+
+- Every live HTTP call goes through one fetcher with a TTL cache per endpoint (match list 60 s,
+  match info 5 min). One `currentMatches` hit serves the list and the state of every live match.
+- A daily hit budget per provider (`CRICKETDATA_DAILY_BUDGET`, default 90 of the free 100), stored in the
+  cache and synced with the provider's own `hitsToday`. Below 30% left, cache lifetimes stretch so the
+  remaining hits last until midnight UTC.
+- When the budget is spent or the provider fails, the last good copy is served with `"stale": true`.
+  With no copy at all, the list simply omits live matches and `/state` returns a 503 error JSON.
+- Score-level tension and moments use a short per-match history of polls (six-ball swing, moving
+  average, wicket clusters, final over), so live matches get alerts too.
+
 ## Sections to be completed in later phases
 
-- Live providers, caching and the daily budget (phase 3)
 - Architecture diagram (phase 8)
 - Deploying the backend to Render or Hugging Face Spaces (phase 8)
 - Building the Android app with EAS and running on iOS with Expo Go (phase 8)

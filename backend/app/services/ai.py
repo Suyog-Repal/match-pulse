@@ -51,12 +51,13 @@ class StoryService:
         timeline = await self._matches.get_timeline(match_id)
         if timeline is None:
             state = await self._matches.get_state(match_id)
-            return StoryContext(
-                info=info, state=state
-            ), f"{state.innings}:{state.score}/{state.wickets}:{state.overs}"
+            moments = [state.latest_moment] if state.latest_moment else []
+            score_key = f"{state.innings}:{state.score}/{state.wickets}:{state.overs}"
+            return StoryContext(info=info, state=state, moments=moments), score_key
 
         if ball_index is None:
-            ball_index = (await self._matches.get_state(match_id)).ball.i  # type: ignore[union-attr]
+            current = (await self._matches.get_state(match_id)).ball
+            ball_index = current.i if current else timeline.chase[-1].i
         bucket = ball_index - ball_index % CACHE_BUCKET_BALLS
         seen_moments = [m.i for m in timeline.moments if m.i <= ball_index]
         position = max([bucket, *seen_moments])

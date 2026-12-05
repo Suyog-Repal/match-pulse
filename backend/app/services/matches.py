@@ -5,6 +5,7 @@ Routers never call providers directly; they come through here.
 
 from functools import lru_cache
 
+from app.config import Settings, get_settings
 from app.engine.players import impact_scores, key_duel, player_insight, player_stats
 from app.engine.winprob import chase_win_prob, first_innings_win_prob
 from app.models import (
@@ -19,7 +20,11 @@ from app.models import (
     TimelineResponse,
 )
 from app.providers.base import MatchNotFound, MatchProvider, MatchTimeline
+from app.providers.cricketdata import CricketDataProvider
 from app.providers.replay import ReplayProvider
+from app.services.budget import HitBudget
+from app.services.cache import Cache, get_cache
+from app.services.live_fetch import LiveFetcher
 
 
 class MatchService:
@@ -112,6 +117,18 @@ def _tags(ball: BallState) -> dict[str, str]:
     return tags
 
 
+def build_providers(settings: Settings, cache: Cache) -> list[MatchProvider]:
+    """Replay is always on; live providers join when their key is set."""
+    providers: list[MatchProvider] = [ReplayProvider()]
+    budgets: dict[str, HitBudget] = {}
+    if settings.cricketdata_api_key.strip():
+        budgets["cricketdata"] = HitBudget(cache, "cricketdata", settings.cricketdata_daily_budget)
+    fetcher = LiveFetcher(cache, budgets)
+    if "cricketdata" in budgets:
+        providers.append(CricketDataProvider(settings.cricketdata_api_key.strip(), fetcher))
+    return providers
+
+
 @lru_cache
 def get_match_service() -> MatchService:
-    return MatchService([ReplayProvider()])
+    return MatchService(build_providers(get_settings(), get_cache()))
