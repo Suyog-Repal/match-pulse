@@ -110,3 +110,14 @@ async def test_context_never_runs_ahead_of_the_fan() -> None:
 @pytest.fixture
 def anyio_backend() -> str:
     return "asyncio"
+
+
+@pytest.mark.anyio
+async def test_position_never_rounds_back_into_the_first_innings() -> None:
+    service = _service(FakeLLM([GOOD]))
+    timeline = await get_match_service().get_timeline(THRILLER)
+    assert timeline is not None
+    start = timeline.chase[0].i
+    assert start % 6 != 0  # the bug only shows when the chase does not start on a bucket edge
+    ctx, position = await service.context(THRILLER, start)
+    assert int(position) >= start and ctx.state.innings == 2

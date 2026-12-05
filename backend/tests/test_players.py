@@ -52,3 +52,20 @@ def test_key_duel_uses_this_matchs_head_to_head() -> None:
         2,
         1,
     )
+
+
+def test_insights_are_specific_to_the_player() -> None:
+    from app.engine.players import player_insight
+    from app.models import PlayerStats
+
+    batter = PlayerStats(runs=17, balls=17)
+    assert player_insight(batter, 46.0, "On strike") == "On strike with 17 off 17."
+    assert (
+        player_insight(PlayerStats(runs=24, balls=22, out=True), 20.0, None)
+        == "Made 24 off 22 before falling."
+    )
+    bowler = PlayerStats(legal_balls_bowled=15, runs_conceded=19, wickets=1)
+    assert player_insight(bowler, 34.0, "Bowling") == "1 for 19 from 2.3 overs, 7.6 an over."
+    # an all-rounder batting right now is described by the innings, not earlier bowling
+    allrounder = PlayerStats(runs=32, balls=18, legal_balls_bowled=24, runs_conceded=23, wickets=2)
+    assert "32 off 18" in player_insight(allrounder, 76.0, "On strike")

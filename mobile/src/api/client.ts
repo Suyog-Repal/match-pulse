@@ -1,9 +1,15 @@
 import type {
+  AnswerResponse,
   ApiErrorBody,
+  AskRequest,
+  CatchupRequest,
+  CatchupResponse,
+  ExplainRequest,
   LiveState,
   MatchInfo,
   MatchStatus,
   MatchSummary,
+  PlayersResponse,
   TimelineResponse,
 } from './types';
 
@@ -64,5 +70,15 @@ export const api = {
       `/matches/${encodeURIComponent(id)}/state${ballIndex === undefined ? '' : `?ball_index=${ballIndex}`}`,
     ),
   timeline: (id: string) => request<TimelineResponse>(`/matches/${encodeURIComponent(id)}/timeline`),
+  players: (id: string, ballIndex?: number) =>
+    request<PlayersResponse>(
+      `/matches/${encodeURIComponent(id)}/players${ballIndex === undefined ? '' : `?ball_index=${ballIndex}`}`,
+    ),
+  catchup: (body: CatchupRequest) =>
+    request<CatchupResponse>('/ai/catchup', { method: 'POST', body: JSON.stringify(body) }),
+  explain: (body: ExplainRequest) =>
+    request<AnswerResponse>('/ai/explain', { method: 'POST', body: JSON.stringify(body) }),
+  ask: (body: AskRequest) =>
+    request<AnswerResponse>('/ai/ask', { method: 'POST', body: JSON.stringify(body) }),
   health: () => request<{ status: string; version: string }>('/health'),
 };

@@ -1,4 +1,3 @@
-import { useLocalSearchParams } from 'expo-router';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../../../src/api/client';
@@ -17,6 +16,7 @@ import { WormChart } from '../../../src/components/pulse/WormChart';
 import { SkeletonBlock } from '../../../src/components/Skeleton';
 import { StateMessage } from '../../../src/components/StateMessage';
 import { isDecisive } from '../../../src/match/format';
+import { useMatchId } from '../../../src/match/MatchIdContext';
 import { useMatchFeed } from '../../../src/match/useMatchFeed';
 import { useSettings } from '../../../src/state/settings';
 import { colors } from '../../../src/theme/colors';
@@ -34,7 +34,7 @@ function PulseSkeleton() {
 }
 
 export default function PulseTab() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const id = useMatchId();
   const feed = useMatchFeed(id);
   const language = useSettings((s) => s.language);
   const haptics = useSettings((s) => s.haptics);

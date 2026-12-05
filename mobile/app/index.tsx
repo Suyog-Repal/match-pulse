@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { LiveTenseWatch } from '../src/alerts/LiveTenseWatch';
 import { ApiError } from '../src/api/client';
 import { useMatches } from '../src/api/queries';
 import type { MatchStatus, MatchSummary } from '../src/api/types';
@@ -100,6 +101,9 @@ export default function HomeScreen() {
   const header = (
     <View style={styles.header}>
       <HomeHeader />
+      {live.map((m) => (
+        <LiveTenseWatch key={m.id} match={m} />
+      ))}
       <OfflineBanner />
       {!nothingLoaded && (
         <View style={styles.sectionHead}>

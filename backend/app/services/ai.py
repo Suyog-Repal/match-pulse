@@ -58,7 +58,9 @@ class StoryService:
         if ball_index is None:
             current = (await self._matches.get_state(match_id)).ball
             ball_index = current.i if current else timeline.chase[-1].i
-        bucket = ball_index - ball_index % CACHE_BUCKET_BALLS
+        # Buckets count from the chase's first ball, so rounding down never lands in the first innings.
+        start = timeline.chase[0].i
+        bucket = start + max(ball_index - start, 0) // CACHE_BUCKET_BALLS * CACHE_BUCKET_BALLS
         seen_moments = [m.i for m in timeline.moments if m.i <= ball_index]
         position = max([bucket, *seen_moments])
         state = await self._matches.get_state(match_id, position)

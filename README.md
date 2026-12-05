@@ -85,6 +85,28 @@ Live matches poll `/state` every 25 s, plus `/timeline` when ball-by-ball data e
   only for balls just bowled, not jumps); haptics follow a setting that is off by default.
 - Score-level matches keep the gauge, alerts and moments, hide the over strip and worm, and say why.
 
+### Catch up, Players, Explain
+
+All three send the fan's position, so answers never run ahead of what they have seen. Positions are
+rounded down to 6-ball buckets counted from the chase's first ball (ball indexes span both innings), and
+the backend caches answers per bucket, language and tone.
+
+- **Catch up:** How it started, The turning point (highlighted) and Watch for (How it finished once it
+  is over), with language and tone chips. The brief stays pinned to where the fan opened it; "Catch me
+  up to now" moves it on. "Play brief" reads it aloud with `expo-speech`.
+- **Alert me if it gets tense:** remembers the match (on the device), asks for notification permission
+  once, and sends a local notification (`expo-notifications`, local only, no push) when tension rises
+  through 70. It re-arms only after tension drops below 60, so a long tense finish sends one alert.
+  Home watches every live match the fan follows, and the open match watches itself. On the web, where
+  local notifications do not exist, the in-app banners do the job.
+- **Players:** the key duel, then cards ranked by impact (0 to 100), each with a live tag (on strike,
+  non-striker, bowling), stat line, a one-line read built from this match's numbers, and an avatar
+  (Wikipedia thumbnail or initials in the team colour). Filter by team. Score-only matches say why
+  there is nothing to rank.
+- **Explain:** tap a cricket term, or ask the match a question (chips or free text, 200 characters).
+  Answers use this match as the example and come from the AI, or from the built-in glossary when the
+  AI is unavailable.
+
 ## Environment variables
 
 | Variable | Where | Purpose |

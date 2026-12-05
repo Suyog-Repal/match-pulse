@@ -52,7 +52,12 @@ class StoryContext:
         s = self.state
         now: dict[str, Any] = {
             "batting": self.batting_name,
-            "innings": "chase" if s.innings == 2 else "first innings",
+            "innings": (
+                f"second innings: {self.batting_name} are chasing"
+                if s.innings == 2
+                else f"first innings: {self.batting_name} are batting first and setting a target; "
+                "there is no chase yet"
+            ),
             "score": f"{s.score}/{s.wickets}",
             "overs": s.overs,
             "win_probability_batting_side": pct(s.win_prob),

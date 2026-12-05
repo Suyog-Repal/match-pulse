@@ -156,6 +156,78 @@ export interface LiveState {
   stale: boolean;
 }
 
+export interface KeyDuel {
+  batter: string;
+  bowler: string;
+  runs: number;
+  balls: number;
+  dismissals: number;
+  insight: string;
+}
+
+export interface PlayerStats {
+  runs: number;
+  balls: number;
+  fours: number;
+  sixes: number;
+  out: boolean;
+  legal_balls_bowled: number;
+  runs_conceded: number;
+  wickets: number;
+  stat_line: string;
+}
+
+export type PlayerTag = 'On strike' | 'Non-striker' | 'Bowling';
+
+export interface PlayerCard {
+  id: string;
+  name: string;
+  team: string;
+  role: string;
+  /** Wikipedia / Wikimedia thumbnail only, never another source. */
+  photo: string | null;
+  color: string;
+  stats: PlayerStats;
+  /** 0 to 100, the most influential player in the match is 100. */
+  impact: number;
+  insight: string;
+  tag: PlayerTag | null;
+}
+
+export interface PlayersResponse {
+  match_id: string;
+  coverage: Coverage;
+  key_duel: KeyDuel | null;
+  players: PlayerCard[];
+}
+
+interface StoryRequest {
+  match_id: string;
+  ball_index?: number;
+  language: Language;
+  tone: Tone;
+}
+
+export type CatchupRequest = StoryRequest;
+export interface ExplainRequest extends StoryRequest {
+  term: string;
+}
+export interface AskRequest extends StoryRequest {
+  question: string;
+}
+
+export interface CatchupResponse {
+  started: string;
+  turning_point: string;
+  watch_for: string;
+  source: TextSource;
+}
+
+export interface AnswerResponse {
+  answer: string;
+  source: TextSource;
+}
+
 export interface TimelineResponse {
   match_id: string;
   balls: BallState[];

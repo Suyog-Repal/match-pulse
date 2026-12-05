@@ -141,7 +141,8 @@ def player_insight(stats: PlayerStats | None, impact: float, tag: str | None) ->
     """One plain line about a player, built only from this match's numbers."""
     if stats is None or (stats.balls == 0 and stats.legal_balls_bowled == 0):
         return "Yet to bat or bowl in this match."
-    if stats.legal_balls_bowled >= 6:
+    at_crease = tag in ("On strike", "Non-striker")  # batting right now: their innings is the story
+    if stats.legal_balls_bowled >= 6 and not at_crease:
         econ = stats.runs_conceded / stats.legal_balls_bowled * 6
         if stats.wickets >= 3:
             return f"{stats.wickets} wickets so far: the bowler shaping this match."
@@ -159,8 +160,17 @@ def player_insight(stats: PlayerStats | None, impact: float, tag: str | None) ->
             return f"Quick runs: {stats.runs} off {stats.balls}."
         if stats.out and stats.balls <= 5 and impact >= 30:
             return "A short stay, but the wicket changed the match."
-    if impact >= 70:
-        return "One of the biggest influences on this match so far."
-    if impact >= 35:
-        return "A real say in how this match is going."
-    return "A quiet part in the match so far."
+    # No headline yet: a specific line from the bigger of the two contributions.
+    lead = "Shaping this match: " if impact >= 70 else ""
+    if stats.legal_balls_bowled >= 6 and stats.legal_balls_bowled >= stats.balls and not at_crease:
+        overs = f"{stats.legal_balls_bowled // 6}.{stats.legal_balls_bowled % 6}".removesuffix(".0")
+        econ = stats.runs_conceded / stats.legal_balls_bowled * 6
+        line = f"{stats.wickets} for {stats.runs_conceded} from {overs} overs, {econ:.1f} an over."
+        return lead + line if lead else line
+    if stats.out:
+        line = f"made {stats.runs} off {stats.balls} before falling."
+    elif tag == "On strike":
+        line = f"on strike with {stats.runs} off {stats.balls}."
+    else:
+        line = f"{stats.runs} off {stats.balls} and still there."
+    return lead + line if lead else line[0].upper() + line[1:]
