@@ -1,0 +1,30 @@
+[
+  {
+    "category": "thriller",
+    "match_id": "1512767",
+    "archive": "t20s",
+    "title": "New Zealand vs England, ICC Men's T20 World Cup",
+    "reason": "decided in the last over (4 wickets), 3 win-probability swings of 20+ points, 7 moments, peak tension 88.8"
+  },
+  {
+    "category": "medium",
+    "match_id": "1181764",
+    "archive": "ipl",
+    "title": "Chennai Super Kings vs Mumbai Indians, Indian Premier League",
+    "reason": "a contest that rose and settled (6 wickets): 3 moments, peak tension 70.0, mean 36.6"
+  },
+  {
+    "category": "dull",
+    "match_id": "1444653",
+    "archive": "t20s",
+    "title": "Zimbabwe vs Pakistan, Pakistan tour of Zimbabwe",
+    "reason": "one-sided (10 wickets), no moments, peak tension only 8.0: proof the app says when to skip"
+  },
+  {
+    "category": "associate",
+    "match_id": "1166881",
+    "archive": "it20s",
+    "title": "Japan vs Indonesia, ICC World Twenty20 East Asia-Pacific Region Qualifier B",
+    "reason": "low-profile match with almost no coverage elsewhere: 6 moments, peak tension 81.4"
+  }
+]

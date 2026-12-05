@@ -1,0 +1,4 @@
+# Linting and type checking (local and CI).
+-r requirements-scripts.txt
+ruff>=0.6
+mypy>=1.11

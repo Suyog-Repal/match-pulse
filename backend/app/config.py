@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     sportmonks_api_key: str = ""
 
     redis_url: str = ""
+    wikimedia_contact: str = ""  # offline scripts only: contact for Wikimedia's User-Agent policy
     allowed_origins: str = "*"
     port: int = 7860
 

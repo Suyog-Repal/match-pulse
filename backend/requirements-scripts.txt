@@ -1,0 +1,3 @@
+# Offline data scripts only (not needed by the API server).
+-r requirements.txt
+numpy>=1.26

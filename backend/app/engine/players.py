@@ -1,0 +1,137 @@
+"""Player impact, figures and the key duel, all derived from analysed BallStates."""
+
+from collections import defaultdict
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+from app.engine.state import NON_BOWLER_DISMISSALS, bowler_overs
+from app.models import BallState, KeyDuel, PlayerStats
+
+
+def involved_players(s: BallState) -> set[str]:
+    names = {s.bowler.name}
+    striker = next((b.name for b in s.batters if b.on_strike), None)
+    if striker:
+        names.add(striker)
+    if s.dismissal:
+        names.add(s.dismissal.player_out)
+        names.update(s.dismissal.fielders)
+    return names
+
+
+def impact_scores(innings: Iterable[list[BallState]], openings: Iterable[float]) -> dict[str, float]:
+    """Sum of |win-probability change| on balls each player was involved in, scaled so the top is 100.
+
+    `openings` gives the win probability before the first ball of each innings.
+    """
+    totals: dict[str, float] = defaultdict(float)
+    for states, opening in zip(innings, openings, strict=True):
+        prev_prob = opening
+        for s in states:
+            delta = abs(s.win_prob - prev_prob)
+            for name in involved_players(s):
+                totals[name] += delta
+            prev_prob = s.win_prob
+    top = max(totals.values(), default=0.0)
+    if top <= 0:
+        return {name: 0.0 for name in totals}
+    return {name: round(value / top * 100, 1) for name, value in totals.items()}
+
+
+@dataclass
+class _Bowling:
+    legal: int = 0
+    runs: int = 0
+    wickets: int = 0
+    maidens: int = 0
+
+
+def player_stats(states: Iterable[BallState]) -> dict[str, PlayerStats]:
+    """Batting and bowling figures as of the last state given."""
+    batting: dict[str, PlayerStats] = {}
+    bowling: dict[str, _Bowling] = defaultdict(_Bowling)
+    over_runs: dict[tuple[int, int, str], int] = defaultdict(int)
+    over_legal: dict[tuple[int, int, str], int] = defaultdict(int)
+    for s in states:
+        for b in s.batters:
+            batting[b.name] = PlayerStats(runs=b.runs, balls=b.balls, fours=b.fours, sixes=b.sixes, out=b.out)
+        if s.dismissal and s.dismissal.player_out in batting:
+            batting[s.dismissal.player_out].out = True
+        prev_runs = bowling[s.bowler.name].runs
+        key = (s.innings, s.over_no, s.bowler.name)
+        over_runs[key] += s.bowler.runs - prev_runs
+        over_legal[key] += s.event not in ("wd", "nb")
+        bowling[s.bowler.name] = _Bowling(s.bowler.legal_balls, s.bowler.runs, s.bowler.wickets)
+    for key, legal in over_legal.items():
+        if legal == 6 and over_runs[key] == 0:
+            bowling[key[2]].maidens += 1
+
+    names = set(batting) | set(bowling)
+    result: dict[str, PlayerStats] = {}
+    for name in names:
+        stats = batting.get(name, PlayerStats())
+        lines: list[str] = []
+        if name in batting:
+            sr = round(stats.runs / stats.balls * 100) if stats.balls else 0
+            lines.append(f"{stats.runs}{'' if stats.out else '*'} ({stats.balls}) SR {sr}")
+        bowl = bowling.get(name)
+        if bowl and bowl.legal:
+            econ = bowl.runs / bowl.legal * 6
+            lines.append(
+                f"{bowler_overs(bowl.legal)}-{bowl.maidens}-{bowl.runs}-{bowl.wickets} Econ {econ:.1f}"
+            )
+            stats = stats.model_copy(
+                update={"legal_balls_bowled": bowl.legal, "runs_conceded": bowl.runs, "wickets": bowl.wickets}
+            )
+        result[name] = stats.model_copy(update={"stat_line": " | ".join(lines)})
+    return result
+
+
+def key_duel(states: list[BallState]) -> KeyDuel | None:
+    """Current striker versus current bowler, using this match's head-to-head so far."""
+    if not states:
+        return None
+    last = states[-1]
+    striker = next((b.name for b in last.batters if b.on_strike and not b.out), None)
+    if striker is None:
+        striker = next((b.name for b in last.batters if not b.out), None)
+    if striker is None:
+        return None
+    bowler = last.bowler.name
+    runs = balls = dismissals = 0
+    prev_runs: dict[str, int] = {}
+    for s in states:
+        for b in s.batters:
+            gained = b.runs - prev_runs.get(b.name, 0)
+            if b.on_strike and b.name == striker and s.bowler.name == bowler:
+                runs += gained
+                balls += s.event != "wd"
+            prev_runs[b.name] = b.runs
+        if (
+            s.dismissal
+            and s.dismissal.player_out == striker
+            and s.bowler.name == bowler
+            and s.dismissal.kind not in NON_BOWLER_DISMISSALS
+        ):
+            dismissals += 1
+    return KeyDuel(
+        batter=striker,
+        bowler=bowler,
+        runs=runs,
+        balls=balls,
+        dismissals=dismissals,
+        insight=duel_insight(striker, bowler, runs, balls, dismissals),
+    )
+
+
+def duel_insight(batter: str, bowler: str, runs: int, balls: int, dismissals: int) -> str:
+    if balls == 0:
+        return f"First meeting today: {batter} has not faced {bowler} yet."
+    if dismissals:
+        return f"{bowler} has already dismissed {batter} once today."
+    rate = runs / balls * 100
+    if rate >= 150:
+        return f"{batter} is on top: {runs} off {balls} balls against {bowler}."
+    if rate <= 80:
+        return f"{bowler} is winning this one: {batter} has {runs} off {balls}."
+    return f"Even contest so far: {batter} has {runs} off {balls} against {bowler}."
