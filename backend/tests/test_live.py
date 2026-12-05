@@ -165,7 +165,7 @@ def live_client(fake: FakeCricketData) -> Iterator[TestClient]:
 
 
 def test_no_keys_means_replay_only() -> None:
-    providers = build_providers(Settings(cricketdata_api_key="", sportmonks_api_key=""), MemoryCache())
+    providers = build_providers(Settings(cricketdata_api_key=""), MemoryCache())
     assert [p.name for p in providers] == ["replay"]
     with_key = build_providers(Settings(cricketdata_api_key="k"), MemoryCache())
     assert [p.name for p in with_key] == ["replay", "cricketdata"]

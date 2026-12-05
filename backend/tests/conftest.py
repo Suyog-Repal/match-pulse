@@ -4,7 +4,6 @@ import os
 
 os.environ["GROQ_API_KEY"] = ""
 os.environ["CRICKETDATA_API_KEY"] = ""
-os.environ["SPORTMONKS_API_KEY"] = ""
 os.environ["REDIS_URL"] = ""
 os.environ["AI_RATE_LIMIT"] = "1000/minute"
 

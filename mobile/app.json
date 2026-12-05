@@ -10,7 +10,8 @@
     "backgroundColor": "#0B0F14",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.matchpulse.app"
+      "bundleIdentifier": "com.matchpulse.app",
+      "buildNumber": "1"
     },
     "android": {
       "package": "com.matchpulse.app",
@@ -18,7 +19,8 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0B0F14"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "versionCode": 1
     },
     "web": {
       "bundler": "metro",

@@ -1,5 +1,6 @@
 # Linting and type checking (local and CI).
 -r requirements-scripts.txt
+pytest>=8.2,<9.0
 ruff>=0.6
 mypy>=1.11
 types-cachetools

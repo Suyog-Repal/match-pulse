@@ -12,9 +12,39 @@ the storyteller and only describes facts the backend gives it.
 ## Repository layout
 
 ```
-backend/   FastAPI service (Python 3.11+): providers, engine, LLM layer, routers, scripts, tests
-mobile/    Expo app (React Native + TypeScript, Expo Router) for Android, iOS and web
+backend/      FastAPI service (Python 3.11+): providers, engine, LLM layer, routers, scripts, tests
+  Dockerfile  one image for Render and Hugging Face Spaces (listens on $PORT, default 7860)
+mobile/       Expo app (React Native + TypeScript, Expo Router) for Android, iOS and web
+  eas.json    EAS Build profiles (preview APK, production AAB)
+render.yaml   Render Blueprint for the backend
 ```
+
+## Architecture
+
+```
+                    Match Pulse app (Expo: Android, iOS, web)
+   Home ─ Pulse ─ Catch up ─ Players ─ Explain ─ Settings
+        │  useMatchFeed: one source for every tab
+        │  replay: download timeline once, local clock 1x/3x/10x
+        │  live:   poll /state every 25 s (+ timeline when ball-by-ball)
+        │  local notifications when a followed match crosses 70
+        ▼ HTTPS, JSON (/v1)
+ ┌─────────────────────────── FastAPI backend ───────────────────────────┐
+ │ routers: /matches  /matches/{id}/state|timeline|players  /ai/*  /health│
+ │                                                                        │
+ │ providers ──► engine (plain code, no AI) ──────► story service (AI)    │
+ │  replay  (Cricsheet,    win probability          facts ─► Groq LLM     │
+ │   committed JSON)       tension 0-100              │      (fast/smart) │
+ │  CricketData (live,     moments + alerts           ▼                   │
+ │   score-level, budget)  player impact          guard: every number in  │
+ │                                                the text must be in the │
+ │ cache: memory TTL, or Redis (Upstash)          facts, else template    │
+ │ rate limit on /ai/* per client IP                                      │
+ └────────────────────────────────────────────────────────────────────────┘
+```
+
+The maths never depends on the LLM: with no keys at all, every screen works from the committed
+replays and template sentences.
 
 ## Local setup
 
@@ -24,10 +54,11 @@ mobile/    Expo app (React Native + TypeScript, Expo Router) for Android, iOS an
 cd backend
 python -m venv .venv
 # Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt   # the server alone needs only requirements.txt
 cp .env.example .env          # every key is optional; replay mode needs none
 uvicorn app.main:app --reload --port 8000
-pytest
+pytest                        # tests
+ruff check . && ruff format --check . && mypy app tests
 ```
 
 Health check: `GET http://localhost:8000/v1/health`
@@ -129,9 +160,8 @@ the backend caches answers per bucket, language and tone.
 | --- | --- | --- |
 | `LLM_PROVIDER` | backend | `groq` (default) |
 | `GROQ_API_KEY` | backend | Optional. Without it, AI text falls back to templates |
-| `GROQ_MODEL_FAST`, `GROQ_MODEL_SMART` | backend | Model names (defaults chosen in phase 2) |
+| `GROQ_MODEL_FAST`, `GROQ_MODEL_SMART` | backend | Model names; empty means `openai/gpt-oss-20b` (fast) and `openai/gpt-oss-120b` (smart) |
 | `CRICKETDATA_API_KEY`, `CRICKETDATA_DAILY_BUDGET` | backend | Optional live scores, daily hit budget (default 90) |
-| `SPORTMONKS_API_KEY` | backend | Optional ball-by-ball live provider |
 | `REDIS_URL` | backend | Optional shared cache (Upstash); in-memory otherwise |
 | `ALLOWED_ORIGINS` | backend | CORS origins, comma separated |
 | `PORT` | backend | Server port (container default 7860) |
@@ -230,7 +260,7 @@ Replays always work. Live providers join when their key is set in `backend/.env`
   results come in 25-row pages (up to 3 pages, one hit each), innings labels vary in case, and
   `matchType: "t20"` also marks 50-over and short-format games, so only matches whose series name says
   T20 (or a known T20 league) and with no innings past 20 overs are listed.
-- **Sportmonks** (`SPORTMONKS_API_KEY`): not wired yet. Its public docs do not publish the fields of the
+- **Sportmonks:** not wired in. Its public docs do not publish the fields of the
   `runs`/`balls` includes, and we do not guess field names. With a key (the free plan covers T20Is)
   the shapes can be captured from real responses and the provider added behind the same interface.
 
@@ -246,9 +276,131 @@ How live data is protected (`app/services/live_fetch.py`, `budget.py`):
 - Score-level tension and moments use a short per-match history of polls (six-ball swing, moving
   average, wicket clusters, final over), so live matches get alerts too.
 
-## Sections to be completed in later phases
+## Deploying the backend
 
-- Architecture diagram (phase 8)
-- Deploying the backend to Render or Hugging Face Spaces (phase 8)
-- Building the Android app with EAS and running on iOS with Expo Go (phase 8)
-- CI and release workflows (pending approval)
+The same image runs on Render and on Hugging Face Spaces. It listens on `$PORT` (default 7860), runs
+as a non-root user (id 1000), contains only `app/` and `data/processed/`, and has a Docker
+`HEALTHCHECK` on `/v1/health`. Secrets are never baked in: each host injects them as environment
+variables. Every key is optional.
+
+To try the image locally (needs Docker):
+
+```bash
+cd backend
+docker build -t matchpulse-api .
+docker run --rm -p 7860:7860 --env-file .env matchpulse-api   # or without --env-file for replay mode
+curl http://localhost:7860/v1/health
+```
+
+### Render
+
+1. Push the repository to GitHub.
+2. In the Render dashboard choose **New > Blueprint** and pick the repository. Render reads
+   `render.yaml`: a free Docker web service named `matchpulse-api` in Singapore, built from
+   `backend/`, with health check `/v1/health` and auto-deploy on every commit.
+3. Render asks for the secrets marked `sync: false`: `GROQ_API_KEY`, `CRICKETDATA_API_KEY` and
+   `REDIS_URL`. Leave any of them empty to run without that feature.
+4. When the deploy is live, open `https://<your-service>.onrender.com/v1/health`.
+
+**Free tier sleeps.** Render spins a free web service down after 15 minutes without traffic, and the
+next request waits about a minute while it starts again. The app already sends a warm-up call to
+`/v1/health` on launch and shows a "waking up the server" hint after 4 seconds. To avoid the wait
+entirely, point a free uptime pinger (for example UptimeRobot or cron-job.org) at `/v1/health`
+every 10 minutes. Memory is also wiped on spin-down, so set `REDIS_URL` (a free Upstash database) to
+keep the AI cache and the live-data hit budget across restarts.
+
+### Hugging Face Spaces
+
+1. Create a new Space with the **Docker** SDK (blank template).
+2. Copy the contents of `backend/` (not `.venv`, `.env` or `data/raw`) into the Space repository, so
+   the `Dockerfile` sits at its root.
+3. Add this front matter at the top of the Space's `README.md`:
+
+   ```yaml
+   ---
+   title: Match Pulse API
+   sdk: docker
+   app_port: 7860
+   ---
+   ```
+
+4. Under **Settings > Variables and secrets**, add `GROQ_API_KEY`, `CRICKETDATA_API_KEY` and
+   `REDIS_URL` as secrets (all optional). They reach the container as environment variables.
+5. The API is served at `https://<user>-<space>.hf.space/v1`.
+
+## Running the app
+
+### On your phone with Expo Go (Android and iOS)
+
+Every library Match Pulse uses ships inside Expo Go, so no build is needed.
+
+1. Install **Expo Go** from the Play Store or the App Store.
+2. In `mobile/.env`, set `EXPO_PUBLIC_API_BASE_URL` to your deployed backend
+   (`https://<your-service>.onrender.com/v1`), or to your computer's LAN address
+   (`http://192.168.x.x:8000/v1`) with the backend started using `--host 0.0.0.0`.
+3. `cd mobile && npx expo start`. On Android scan the QR code with Expo Go; on iOS scan it with the
+   Camera app. Phone and computer must be on the same Wi-Fi (or run `npx expo start --tunnel`).
+
+On iOS, "Play brief" is silent while the phone is in silent mode, and local notifications appear
+once you allow them.
+
+### Android app with EAS Build
+
+`mobile/eas.json` has two profiles: `preview` (an installable APK for testing) and `production` (an
+App Bundle for the Play Store). Version numbers come from `app.json` (`version`, `android.versionCode`);
+raise `versionCode` before each Play Store upload.
+
+```bash
+cd mobile
+npm install -g eas-cli                    # or prefix each command with npx eas-cli@latest
+eas login                                 # free Expo account
+eas init                                  # creates or links the EAS project for this app
+eas env:set --name EXPO_PUBLIC_API_BASE_URL --value https://<your-service>.onrender.com/v1 \
+  --environment preview --visibility plaintext
+eas build -p android --profile preview    # builds in the cloud and prints a download link and QR code
+```
+
+Install the APK by opening the link (or scanning the QR code) on the phone and allowing installs from
+your browser, or download it and run `adb install match-pulse.apk`. For the Play Store, set the same variable for the `production`
+environment and run `eas build -p android --profile production`. EAS creates and keeps the Android
+signing key for you; nothing secret lives in this repository.
+
+### Web preview
+
+```bash
+cd mobile
+npm run export:web     # static site in mobile/dist (single-page app: serve index.html for every path)
+```
+
+## Data and credits
+
+- Replays: [Cricsheet](https://cricsheet.org) ball-by-ball data, under the Open Data Commons
+  Attribution License.
+- Live scores: [CricketData.org](https://cricketdata.org) (optional key).
+- Player photos: Wikipedia / Wikimedia Commons thumbnails only; everyone else gets initials.
+- Flags: [Flagpedia](https://flagpedia.net) (flagcdn.com). No team or league logos, broadcaster
+  branding or other player photos are used.
+
+## Project note (for a 200-word summary)
+
+**The problem.** A T20 match lasts about three and a half hours, but roughly twenty minutes decide
+it. Busy fans cannot watch it all, scorecards give numbers without the story, and smaller matches
+(associate nations, women's cricket, A teams) get almost no commentary at all.
+
+**How Match Pulse helps.** Every match gets a Tension Meter from 0 to 100 built from win
+probability, momentum swings and how late it is, so a fan sees at a glance whether to tune in or
+safely skip. When a big moment lands, a one-line "Why it matters" alert explains it, and the app can
+send a notification when a followed match crosses 70. "Catch me up" gives a 20-second brief in
+English, Hinglish or Hindi, Players shows who is shaping the match, and Explain answers questions in
+plain words, using only what has happened so far. Replays of real matches work offline, and
+score-only live matches still get tension and alerts.
+
+**AI tools.** The maths is plain code; the AI is only the storyteller. Groq-hosted open models
+(gpt-oss 20B for quick lines, gpt-oss 120B for briefs and answers) turn structured match facts into
+text, and a guard rejects any sentence containing a number not in the facts, falling back to
+templates. The app itself was built with Claude Code.
+
+## CI and release workflows
+
+Not added yet: the GitHub Actions dev-build and tag-release workflows are waiting for approval of
+the proposal.

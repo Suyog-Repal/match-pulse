@@ -1,0 +1,32 @@
+# Render Blueprint for the Match Pulse API (https://render.com/docs/blueprint-spec).
+# New > Blueprint in the Render dashboard, pick this repository, then fill in the secrets it asks for.
+services:
+  - type: web
+    name: matchpulse-api
+    runtime: docker
+    plan: free
+    # Closest Render region to most cricket fans; change if your users are elsewhere.
+    region: singapore
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /v1/health
+    autoDeployTrigger: commit
+    envVars:
+      - key: PORT
+        value: "7860"
+      - key: LLM_PROVIDER
+        value: groq
+      # Secrets: Render prompts for these when the Blueprint is created. All are optional;
+      # with none set the API runs in replay mode with template text.
+      - key: GROQ_API_KEY
+        sync: false
+      - key: CRICKETDATA_API_KEY
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: CRICKETDATA_DAILY_BUDGET
+        value: "90"
+      - key: AI_RATE_LIMIT
+        value: 20/minute
+      - key: ALLOWED_ORIGINS
+        value: "*"

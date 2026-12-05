@@ -1,0 +1,19 @@
+# Secrets never enter the image: hosts inject them as environment variables.
+.env
+.env.*
+
+# Local tooling and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Not needed at runtime
+data/raw/
+scripts/
+tests/
+requirements-dev.txt
+requirements-scripts.txt

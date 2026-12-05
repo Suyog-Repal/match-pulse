@@ -19,7 +19,6 @@ class Settings(BaseSettings):
 
     cricketdata_api_key: str = ""
     cricketdata_daily_budget: int = 90
-    sportmonks_api_key: str = ""
 
     redis_url: str = ""
     wikimedia_contact: str = ""  # offline scripts only: contact for Wikimedia's User-Agent policy
