@@ -3,19 +3,27 @@
 Usage (from backend/):
     python -m scripts.build_match              # every match in data/processed/picks.json
     python -m scripts.build_match 1512767 ...  # specific Cricsheet ids
+    python -m scripts.build_match --no-llm     # template alerts only (no Groq calls)
+Alerts are written by the LLM when GROQ_API_KEY is set (checked by the guard), templates otherwise.
 Writes data/processed/replay-<id>.json and data/processed/index.json, then prints a sanity summary.
 """
 
+import asyncio
 import json
 import sys
 from pathlib import Path
 from typing import Any
 
+from app.config import get_settings
+from app.engine.moments import DetectedMoment
 from app.engine.players import impact_scores, player_stats
+from app.engine.state import completed_overs
 from app.engine.timeline import analyse_match
 from app.engine.winprob import chase_win_prob, first_innings_win_prob
+from app.llm.alerts import write_alert
+from app.llm.client import get_llm
 from app.llm.fallback import moment_alert
-from app.models import BallState, Moment
+from app.models import BallState, Moment, MomentAlert, TextSource
 from app.teams import team_for
 from scripts.cricsheet import CricsheetMatch, find_match
 
@@ -80,7 +88,7 @@ def _innings_summary(team: str, states: list[BallState]) -> dict[str, Any]:
         "team": team_for(team).code,
         "score": last.score,
         "wickets": last.wickets,
-        "overs": last.over,
+        "overs": completed_overs(last.over),
         "top_batters": [{"name": n, "line": st.stat_line.split(" | ")[0]} for n, st in batters],
         "top_bowlers": [{"name": n, "line": st.stat_line.split(" | ")[-1]} for n, st in bowlers],
     }
@@ -93,7 +101,15 @@ def _result(match: CricsheetMatch) -> str:
     return f"{team_for(outcome['winner']).name} won by {margin}"
 
 
-def build(cricsheet_id: str, category: str, reason: str) -> dict[str, Any]:
+async def _alerts(moments: list[DetectedMoment], use_llm: bool) -> list[tuple[MomentAlert, TextSource]]:
+    """LLM-written alerts when GROQ_API_KEY is set, templates otherwise (or on any failure)."""
+    if not (use_llm and get_settings().llm_enabled):
+        return [(moment_alert(m), "template") for m in moments]
+    llm = get_llm()
+    return [await write_alert(llm, m) for m in moments]  # one at a time: free-tier token limits
+
+
+def build(cricsheet_id: str, category: str, reason: str, use_llm: bool = True) -> dict[str, Any]:
     match = find_match(cricsheet_id)
     if not match.is_clean_t20:
         raise ValueError(f"{cricsheet_id} is not a clean 20-over chase with a result")
@@ -101,6 +117,7 @@ def build(cricsheet_id: str, category: str, reason: str) -> dict[str, Any]:
     assert chase.target_runs is not None
     analysis = analyse_match(first.deliveries, chase.deliveries, chase.target_runs, chase.team)
     all_states = analysis.first_innings + analysis.chase
+    alerts = asyncio.run(_alerts(analysis.moments, use_llm))
     moments = [
         Moment(
             i=m.i,
@@ -111,9 +128,10 @@ def build(cricsheet_id: str, category: str, reason: str) -> dict[str, Any]:
             win_prob_before=m.win_prob_before,
             win_prob_after=m.win_prob_after,
             facts=m.facts,
-            alert=moment_alert(m),
+            alert=alert,
+            alert_source=source,
         )
-        for m in analysis.moments
+        for m, (alert, source) in zip(analysis.moments, alerts, strict=True)
     ]
     info = match.info
     event = info.get("event", {})
@@ -168,10 +186,12 @@ def _print_summary(data: dict[str, Any]) -> None:
     print(f"  peak tension {peak['tension']} at over {peak['over']} | moments {len(data['moments'])}")
     print(f"  biggest swings: {', '.join(_biggest_swings(timeline))}")
     for m in data["moments"]:
-        print(f"    {m['over']:>5} {m['kind']:<15} {m['alert']['en']}")
+        print(f"    {m['over']:>5} {m['kind']:<15} [{m['alert_source']}] {m['alert']['en']}")
 
 
 def main(argv: list[str]) -> None:
+    use_llm = "--no-llm" not in argv
+    argv = [a for a in argv if a != "--no-llm"]
     if argv:
         targets = [(cid, "custom", "chosen on the command line") for cid in argv]
     else:
@@ -179,7 +199,7 @@ def main(argv: list[str]) -> None:
         targets = [(p["match_id"], p["category"], p["reason"]) for p in picks]
     index: list[dict[str, str]] = []
     for cricsheet_id, category, reason in targets:
-        data = build(cricsheet_id, category, reason)
+        data = build(cricsheet_id, category, reason, use_llm)
         (PROCESSED / f"{data['id']}.json").write_text(
             json.dumps(data, separators=(",", ":")), encoding="utf-8"
         )

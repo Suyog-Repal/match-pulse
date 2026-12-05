@@ -2,12 +2,15 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from slowapi.errors import RateLimitExceeded
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import __version__
 from app.config import get_settings
+from app.limiter import limiter
 from app.models import ErrorBody, ErrorResponse
-from app.routers import health
+from app.providers.base import MatchNotFound, ProviderError
+from app.routers import ai, health, matches, players
 
 
 def _error(status_code: int, code: str, message: str) -> JSONResponse:
@@ -18,6 +21,7 @@ def _error(status_code: int, code: str, message: str) -> JSONResponse:
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(title="Match Pulse API", version=__version__)
+    app.state.limiter = limiter
 
     app.add_middleware(
         CORSMiddleware,
@@ -33,10 +37,28 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
-        first = exc.errors()[0] if exc.errors() else {"msg": "Invalid request"}
-        return _error(422, "invalid_request", str(first.get("msg", "Invalid request")))
+        errors = exc.errors()
+        first = errors[0] if errors else {}
+        field = ".".join(str(p) for p in first.get("loc", [])[1:])
+        message = str(first.get("msg", "Invalid request"))
+        return _error(422, "invalid_request", f"{field}: {message}" if field else message)
 
-    app.include_router(health.router, prefix="/v1")
+    @app.exception_handler(MatchNotFound)
+    async def match_not_found(_: Request, exc: MatchNotFound) -> JSONResponse:
+        return _error(404, "match_not_found", str(exc))
+
+    @app.exception_handler(ProviderError)
+    async def provider_error(_: Request, exc: ProviderError) -> JSONResponse:
+        return _error(
+            503, "provider_unavailable", "Match data is temporarily unavailable. Try again shortly."
+        )
+
+    @app.exception_handler(RateLimitExceeded)
+    async def rate_limited(_: Request, exc: RateLimitExceeded) -> JSONResponse:
+        return _error(429, "rate_limited", f"Too many requests ({exc.detail}). Try again in a minute.")
+
+    for router in (health.router, matches.router, players.router, ai.router):
+        app.include_router(router, prefix="/v1")
     return app
 
 

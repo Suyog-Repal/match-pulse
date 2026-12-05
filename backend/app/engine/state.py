@@ -22,6 +22,12 @@ def overs_label(legal_balls: int) -> str:
     return f"{completed}.{rest}"
 
 
+def completed_overs(label: str) -> str:
+    """'19.6' -> '20', '17.3' stays: how a finished innings is written on a scorecard."""
+    whole, _, balls = label.partition(".")
+    return str(int(whole) + 1) if balls == "6" else label
+
+
 def bowler_overs(legal_balls: int) -> str:
     completed, rest = divmod(legal_balls, 6)
     return f"{completed}.{rest}" if rest else str(completed)

@@ -135,3 +135,32 @@ def duel_insight(batter: str, bowler: str, runs: int, balls: int, dismissals: in
     if rate <= 80:
         return f"{bowler} is winning this one: {batter} has {runs} off {balls}."
     return f"Even contest so far: {batter} has {runs} off {balls} against {bowler}."
+
+
+def player_insight(stats: PlayerStats | None, impact: float, tag: str | None) -> str:
+    """One plain line about a player, built only from this match's numbers."""
+    if stats is None or (stats.balls == 0 and stats.legal_balls_bowled == 0):
+        return "Yet to bat or bowl in this match."
+    if stats.legal_balls_bowled >= 6:
+        econ = stats.runs_conceded / stats.legal_balls_bowled * 6
+        if stats.wickets >= 3:
+            return f"{stats.wickets} wickets so far: the bowler shaping this match."
+        if stats.wickets >= 1 and econ <= 7:
+            return f"Tight and dangerous: {stats.wickets} for {stats.runs_conceded}, {econ:.1f} an over."
+        if econ >= 11:
+            return f"Under attack: going at {econ:.1f} an over."
+    if stats.balls:
+        sr = stats.runs / stats.balls * 100
+        if stats.runs >= 50:
+            return f"Big innings: {stats.runs} off {stats.balls}."
+        if tag == "On strike" and stats.runs >= 20:
+            return f"Holding the chase together: {stats.runs} off {stats.balls}."
+        if stats.runs >= 25 and sr >= 150:
+            return f"Quick runs: {stats.runs} off {stats.balls}."
+        if stats.out and stats.balls <= 5 and impact >= 30:
+            return "A short stay, but the wicket changed the match."
+    if impact >= 70:
+        return "One of the biggest influences on this match so far."
+    if impact >= 35:
+        return "A real say in how this match is going."
+    return "A quiet part in the match so far."

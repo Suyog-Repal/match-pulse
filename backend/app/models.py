@@ -115,6 +115,7 @@ class Moment(BaseModel):
     win_prob_after: float
     facts: list[str]
     alert: MomentAlert
+    alert_source: Literal["ai", "template"] = "template"
 
 
 class KeyDuel(BaseModel):
@@ -143,3 +144,151 @@ class Team(BaseModel):
     name: str
     flag: str | None = None  # flagcdn.com code for nations, None for franchises (monogram badge)
     color: str
+
+
+# --- API ------------------------------------------------------------------------------------------
+
+MatchStatus = Literal["live", "upcoming", "replay"]
+Coverage = Literal["ball", "score"]
+Language = Literal["english", "hinglish", "hindi"]
+Tone = Literal["hype", "calm", "beginner"]
+TextSource = Literal["ai", "template"]
+
+
+class Capabilities(BaseModel):
+    ball_by_ball: bool
+    live: bool
+
+
+class MatchSummary(BaseModel):
+    id: str
+    tournament: str
+    status: MatchStatus
+    teams: list[Team]
+    status_line: str
+    tension: float
+    tension_label: str
+    coverage: Coverage
+    starts_at: str | None = None
+    stale: bool = False
+
+
+class InningsLine(BaseModel):
+    name: str
+    line: str
+
+
+class FirstInningsSummary(BaseModel):
+    team: str
+    score: int
+    wickets: int
+    overs: str
+    top_batters: list[InningsLine] = Field(default_factory=list)
+    top_bowlers: list[InningsLine] = Field(default_factory=list)
+
+
+class Toss(BaseModel):
+    winner: str
+    decision: str
+
+
+class MatchInfo(MatchSummary):
+    venue: str | None = None
+    city: str | None = None
+    format: str = "T20"
+    toss: Toss | None = None
+    series: str | None = None
+    target: int | None = None
+    batting_first: str | None = None
+    chasing: str | None = None
+    first_innings: FirstInningsSummary | None = None
+    capabilities: Capabilities
+    first_ball_index: int | None = None  # replay: index of the first chase ball
+    last_ball_index: int | None = None
+
+
+class LiveState(BaseModel):
+    """Current match state. `ball` is present only when ball-level data exists."""
+
+    match_id: str
+    status: MatchStatus
+    coverage: Coverage
+    innings: int
+    batting: str
+    score: int
+    wickets: int
+    overs: str
+    target: int | None = None
+    needed: int | None = None
+    balls_left: int | None = None
+    rrr: float | None = None
+    crr: float | None = None
+    win_prob: float
+    tension: float
+    tension_label: str
+    status_line: str
+    ball: BallState | None = None
+    latest_moment: Moment | None = None
+    finished: bool = False
+    stale: bool = False
+
+
+class TimelineResponse(BaseModel):
+    match_id: str
+    balls: list[BallState]
+    moments: list[Moment]
+
+
+class PlayerCard(BaseModel):
+    id: str
+    name: str
+    team: str
+    role: str
+    photo: str | None = None
+    color: str
+    stats: PlayerStats
+    impact: float
+    insight: str
+    tag: Literal["On strike", "Non-striker", "Bowling"] | None = None
+
+
+class PlayersResponse(BaseModel):
+    match_id: str
+    coverage: Coverage
+    key_duel: KeyDuel | None = None
+    players: list[PlayerCard]
+
+
+class CatchupRequest(BaseModel):
+    match_id: str = Field(min_length=1, max_length=64)
+    ball_index: int | None = Field(default=None, ge=0)
+    language: Language = "english"
+    tone: Tone = "calm"
+
+
+class CatchupResponse(BaseModel):
+    started: str
+    turning_point: str
+    watch_for: str
+    source: TextSource
+
+
+class ExplainRequest(BaseModel):
+    match_id: str = Field(min_length=1, max_length=64)
+    ball_index: int | None = Field(default=None, ge=0)
+    term: str = Field(min_length=1, max_length=60)
+    language: Language = "english"
+    tone: Tone = "beginner"
+
+
+class AskRequest(BaseModel):
+    match_id: str = Field(min_length=1, max_length=64)
+    ball_index: int | None = Field(default=None, ge=0)
+    question: str = Field(min_length=1, max_length=200)
+    language: Language = "english"
+    tone: Tone = "calm"
+
+
+class AnswerResponse(BaseModel):
+    answer: str
+    source: TextSource

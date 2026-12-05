@@ -100,9 +100,48 @@ Plain code in `backend/app/engine/`, no LLM involved:
 - **players.py**: impact (sum of win-probability change on balls a player was involved in, top player = 100),
   batting and bowling lines, and the key duel (current striker versus current bowler, this match only).
 
+## API (all under `/v1`)
+
+| Method | Path | Returns |
+| --- | --- | --- |
+| GET | `/health` | `{status, version}` |
+| GET | `/matches?status=live\|upcoming\|replay` | MatchSummary list, hottest first |
+| GET | `/matches/{id}` | MatchInfo: teams, venue, toss, target, first innings, capabilities |
+| GET | `/matches/{id}/state?ball_index=` | LiveState (replays take the fan's ball index) |
+| GET | `/matches/{id}/timeline` | chase BallStates and moments (ball-level matches only) |
+| GET | `/matches/{id}/players?ball_index=` | player cards, impact, key duel |
+| POST | `/ai/catchup` | `{match_id, ball_index, language, tone}` → `{started, turning_point, watch_for, source}` |
+| POST | `/ai/explain` | `{match_id, ball_index, term, language?, tone?}` → `{answer, source}` |
+| POST | `/ai/ask` | `{match_id, ball_index, question (≤200 chars), language?, tone?}` → `{answer, source}` |
+
+Languages: `english`, `hinglish`, `hindi`. Tones: `hype`, `calm`, `beginner`. Errors always look like
+`{"error": {"code": "...", "message": "..."}}`. AI endpoints are rate limited per IP (`AI_RATE_LIMIT`,
+default 20/minute). Interactive docs at `/docs`.
+
+## The AI layer
+
+The LLM (Groq, OpenAI-compatible API) is only the storyteller:
+
+- It receives a compact fact payload (score, rates, batters, bowler, last 12 balls, recent moments,
+  first innings, result if finished), never the full timeline and never balls past the fan's position.
+- Every answer passes a guard: emojis and hashtags stripped, betting or fantasy talk rejected, every
+  number must appear in the facts (rounding allowed), and the language must match (Hindi in
+  Devanagari, Hinglish in Latin script).
+- One retry on malformed JSON or a guard rejection, then a template answer in the requested language,
+  so the app never shows an empty state. Responses carry `source: "ai" | "template"`.
+- Cache key: route, match, ball index rounded down to 6 balls (pulled forward to the latest moment the
+  fan has seen), language, tone and question. Replays cache for a day, live matches for 90 seconds.
+- Default models (checked against Groq's live model list): `openai/gpt-oss-20b` for fast work and
+  `openai/gpt-oss-120b` for catch-up, chat and offline alerts. Override with `GROQ_MODEL_FAST` and
+  `GROQ_MODEL_SMART`. The free tier allows about 8,000 tokens a minute per model; the cache keeps
+  normal use well under that, and anything over it falls back to templates.
+- `build_match.py` pre-writes each replay moment's alert in English, Hinglish and Hindi with the LLM
+  when a key is set (`--no-llm` for templates only).
+
+Checks: `pip install -r requirements-dev.txt`, then `ruff check .`, `mypy app scripts tests`, `pytest`.
+
 ## Sections to be completed in later phases
 
-- API reference and AI layer (phase 2)
 - Live providers, caching and the daily budget (phase 3)
 - Architecture diagram (phase 8)
 - Deploying the backend to Render or Hugging Face Spaces (phase 8)
