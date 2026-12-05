@@ -7,6 +7,8 @@ import { Chip } from '../../../src/components/Chip';
 import { PlayersIcon, StumpsIcon } from '../../../src/components/icons';
 import { KeyDuelCard } from '../../../src/components/players/KeyDuelCard';
 import { PlayerCardView } from '../../../src/components/players/PlayerCardView';
+import { MatchLoadError } from '../../../src/components/MatchLoadError';
+import { OfflineBanner } from '../../../src/components/OfflineBanner';
 import { SkeletonBlock } from '../../../src/components/Skeleton';
 import { StateMessage } from '../../../src/components/StateMessage';
 import { useMatchId } from '../../../src/match/MatchIdContext';
@@ -30,8 +32,7 @@ export default function PlayersTab() {
     return filter === 'all' ? all : all.filter((p) => p.team === filter);
   }, [players.data, filter]);
 
-  const renderItem: ListRenderItem<PlayerCard> = ({ item }) => <PlayerCardView player={item} />;
-
+  if (!feed.info && !feed.isPending) return <MatchLoadError error={feed.error} onRetry={feed.refetch} />;
   if (feed.info && feed.mode === 'upcoming') {
     return (
       <View style={styles.content}>
@@ -70,11 +71,18 @@ export default function PlayersTab() {
   }
   const header = (
     <View style={styles.header}>
+      <OfflineBanner />
       <Text style={styles.title} accessibilityRole="header">
         Players
       </Text>
       <Text style={styles.subtitle}>Ranked by impact on this match so far.</Text>
-      {players.data?.key_duel && <KeyDuelCard duel={players.data.key_duel} />}
+      {players.data?.key_duel && (
+        <KeyDuelCard
+          duel={players.data.key_duel}
+          batter={players.data.players.find((p) => p.name === players.data?.key_duel?.batter)}
+          bowler={players.data.players.find((p) => p.name === players.data?.key_duel?.bowler)}
+        />
+      )}
       {scoreLevel && (
         <Text style={styles.note}>
           This match has no ball-by-ball feed, so player numbers are not available yet.
@@ -115,6 +123,8 @@ export default function PlayersTab() {
     />
   );
 }
+
+const renderItem: ListRenderItem<PlayerCard> = ({ item }) => <PlayerCardView player={item} />;
 
 function Gap() {
   return <View style={{ height: space.md }} />;

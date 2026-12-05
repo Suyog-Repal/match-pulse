@@ -169,3 +169,20 @@ export function WifiOffIcon({ size = 22, color = colors.text }: IconProps) {
     </Svg>
   );
 }
+
+export function SlidersIcon({ size = 22, color = colors.text }: IconProps) {
+  return (
+    <Svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      accessibilityElementsHidden
+      importantForAccessibility="no"
+    >
+      <Line x1={4} y1={7} x2={20} y2={7} stroke={color} {...stroke} />
+      <Line x1={4} y1={17} x2={20} y2={17} stroke={color} {...stroke} />
+      <Circle cx={9} cy={7} r={2.4} stroke={color} fill={colors.background} {...stroke} />
+      <Circle cx={15} cy={17} r={2.4} stroke={color} fill={colors.background} {...stroke} />
+    </Svg>
+  );
+}

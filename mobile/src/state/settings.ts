@@ -29,7 +29,8 @@ interface SettingsState {
   cycleLanguage: () => void;
   setTone: (tone: Tone) => void;
   setHaptics: (on: boolean) => void;
-  toggleAlerts: () => void;
+  setAlerts: (on: boolean) => void;
+  clearWatched: () => void;
   /** Watching a match also turns the master switch on. */
   setWatched: (matchId: string, on: boolean) => void;
 }
@@ -49,7 +50,8 @@ export const useSettings = create<SettingsState>()(
       },
       setTone: (tone) => set({ tone }),
       setHaptics: (haptics) => set({ haptics }),
-      toggleAlerts: () => set({ alerts: !get().alerts }),
+      setAlerts: (alerts) => set({ alerts }),
+      clearWatched: () => set({ watched: [] }),
       setWatched: (matchId, on) => {
         const others = get().watched.filter((id) => id !== matchId);
         // keep the list short: the 20 most recent matches are plenty

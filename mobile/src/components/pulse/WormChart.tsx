@@ -90,6 +90,7 @@ export function WormChart({ balls, moments, language }: Props) {
         onPress={onPress}
         style={styles.chart}
         accessible
+        accessibilityRole="image"
         accessibilityLabel={summary}
       >
         {width > 0 && (

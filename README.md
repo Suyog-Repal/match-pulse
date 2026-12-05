@@ -103,9 +103,25 @@ the backend caches answers per bucket, language and tone.
   non-striker, bowling), stat line, a one-line read built from this match's numbers, and an avatar
   (Wikipedia thumbnail or initials in the team colour). Filter by team. Score-only matches say why
   there is nothing to rank.
-- **Explain:** tap a cricket term, or ask the match a question (chips or free text, 200 characters).
-  Answers use this match as the example and come from the AI, or from the built-in glossary when the
-  AI is unavailable.
+- **Explain:** a chat thread. Tap a cricket term, or ask the match a question (suggestion chips or
+  free text up to 200 characters, pinned above the tab bar). Answers arrive as bubbles after a typing
+  indicator, use this match as the example, and come from the AI or, when it is unavailable, from the
+  built-in glossary. Each says "Based on the match so far".
+
+### Settings and polish
+
+- **Settings** (sliders button on Home): default language and tone, tension alerts on or off, the
+  matches you follow (with Clear), haptics (off by default; a light tap confirms it when turned on),
+  and data credits (Cricsheet under ODC-BY, CricketData.org, Wikipedia, Flagpedia).
+- **States:** every match tab shows the same "Could not load this match" card with Try again (or
+  "Match not found") instead of loading forever, plus the offline banner. Home says "All Live Now"
+  without a count until the list arrives.
+- **Reduce motion:** every animation checks it; springs, pop-ins, glows, the typing dots and the
+  impact bars become instant or static.
+- **Accessibility:** every tappable has a role, and icon-only buttons have spoken labels. The tension
+  chart is an image with a written summary. Text contrast is at least 5.1:1 on every surface.
+- **Performance:** list rows are memoised, images have fixed sizes, and the impact bars animate on
+  the UI thread.
 
 ## Environment variables
 

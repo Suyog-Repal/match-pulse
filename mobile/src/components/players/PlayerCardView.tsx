@@ -1,10 +1,31 @@
-import { memo } from 'react';
+import { memo, useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 
 import type { PlayerCard } from '../../api/types';
 import { colors, withAlpha } from '../../theme/colors';
-import { fonts, radius, space, type } from '../../theme/tokens';
+import { duration, fonts, radius, space, type } from '../../theme/tokens';
 import { Avatar } from '../Avatar';
+
+/** Grows to the player's impact, and eases to new values as the match moves on. */
+function ImpactBar({ value, color }: { value: number; color: string }) {
+  const reduceMotion = useReducedMotion();
+  const width = useSharedValue(reduceMotion ? value : 0);
+  useEffect(() => {
+    width.value = reduceMotion ? value : withTiming(value, { duration: duration.slow });
+  }, [value, reduceMotion, width]);
+  const style = useAnimatedStyle(() => ({ width: `${Math.max(width.value, 2)}%` }));
+  return (
+    <View style={styles.track}>
+      <Animated.View style={[styles.fill, { backgroundColor: color }, style]} />
+    </View>
+  );
+}
 
 /** One player: avatar, live tag, stat line, a one-line read and an impact bar out of 100. */
 export const PlayerCardView = memo(function PlayerCardView({ player }: { player: PlayerCard }) {
@@ -40,9 +61,7 @@ export const PlayerCardView = memo(function PlayerCardView({ player }: { player:
       <Text style={styles.insight}>{player.insight}</Text>
       <View style={styles.impactRow}>
         <Text style={styles.impactLabel}>IMPACT</Text>
-        <View style={styles.track}>
-          <View style={[styles.fill, { width: `${Math.max(impact, 2)}%`, backgroundColor: player.color }]} />
-        </View>
+        <ImpactBar value={impact} color={player.color} />
         <Text style={styles.impactValue}>{impact}</Text>
       </View>
     </View>

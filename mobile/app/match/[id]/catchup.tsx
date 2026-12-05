@@ -7,6 +7,7 @@ import type { Language } from '../../../src/api/types';
 import { AlertMeCard } from '../../../src/components/catchup/AlertMeCard';
 import { StoryCard } from '../../../src/components/catchup/StoryCard';
 import { BallIcon, StumpsIcon } from '../../../src/components/icons';
+import { MatchLoadError } from '../../../src/components/MatchLoadError';
 import { OfflineBanner } from '../../../src/components/OfflineBanner';
 import { StateMessage } from '../../../src/components/StateMessage';
 import { VoicePicker } from '../../../src/components/VoicePicker';
@@ -58,6 +59,8 @@ export default function CatchUpTab() {
       onError: () => setSpeaking(false),
     });
   };
+
+  if (!feed.info && !feed.isPending) return <MatchLoadError error={feed.error} onRetry={feed.refetch} />;
 
   const header = (
     <View style={styles.header}>

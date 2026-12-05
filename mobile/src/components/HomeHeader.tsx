@@ -1,10 +1,12 @@
 import { Image } from 'expo-image';
+import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { ensureNotificationPermission, notificationsSupported } from '../alerts/notify';
 import { LANGUAGES, useSettings } from '../state/settings';
 import { colors } from '../theme/colors';
 import { TAP_TARGET, fonts, radius, space, type } from '../theme/tokens';
-import { BellIcon } from './icons';
+import { BellIcon, SlidersIcon } from './icons';
 
 const symbol = require('../../assets/icon.png') as number;
 
@@ -12,7 +14,11 @@ export function HomeHeader() {
   const language = useSettings((s) => s.language);
   const cycleLanguage = useSettings((s) => s.cycleLanguage);
   const alerts = useSettings((s) => s.alerts);
-  const toggleAlerts = useSettings((s) => s.toggleAlerts);
+  const setAlerts = useSettings((s) => s.setAlerts);
+  const toggleAlerts = () => {
+    setAlerts(!alerts);
+    if (!alerts && notificationsSupported) void ensureNotificationPermission();
+  };
   const current = LANGUAGES.find((l) => l.value === language) ?? LANGUAGES[0];
   const next = LANGUAGES[(LANGUAGES.indexOf(current) + 1) % LANGUAGES.length];
 
@@ -40,6 +46,14 @@ export function HomeHeader() {
           style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
         >
           <BellIcon filled={alerts} color={alerts ? colors.tensionMid : colors.text} />
+        </Pressable>
+        <Pressable
+          onPress={() => router.push('/settings')}
+          accessibilityRole="button"
+          accessibilityLabel="Settings"
+          style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+        >
+          <SlidersIcon />
         </Pressable>
       </View>
     </View>

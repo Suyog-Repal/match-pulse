@@ -108,7 +108,11 @@ export default function HomeScreen() {
       {!nothingLoaded && (
         <View style={styles.sectionHead}>
           <Text style={styles.section} accessibilityRole="header">
-            {live.length > 0 || isPending ? `All Live Now (${live.length})` : 'Nothing live right now'}
+            {isPending
+              ? 'All Live Now'
+              : live.length > 0
+                ? `All Live Now (${live.length})`
+                : 'Nothing live right now'}
           </Text>
           {!isPending && live.length === 0 && carousel.length > 0 && (
             <Text style={styles.sectionSub}>Relive the most gripping finishes</Text>

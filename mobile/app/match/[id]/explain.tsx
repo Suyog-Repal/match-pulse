@@ -1,5 +1,4 @@
-import { useMutation } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -9,205 +8,190 @@ import {
   Text,
   TextInput,
   View,
+  type ScrollViewInstance,
 } from 'react-native';
-import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
 
 import { api } from '../../../src/api/client';
 import { bucket } from '../../../src/api/queries';
-import type { AnswerResponse } from '../../../src/api/types';
 import { Chip } from '../../../src/components/Chip';
-import { SkeletonBlock } from '../../../src/components/Skeleton';
-import { VoicePicker } from '../../../src/components/VoicePicker';
+import { ChatBubble, type ChatEntry } from '../../../src/components/explain/ChatBubble';
+import { MatchLoadError } from '../../../src/components/MatchLoadError';
+import { OfflineBanner } from '../../../src/components/OfflineBanner';
 import { useMatchId } from '../../../src/match/MatchIdContext';
 import { useMatchFeed } from '../../../src/match/useMatchFeed';
 import { useSettings } from '../../../src/state/settings';
-import { colors, withAlpha } from '../../../src/theme/colors';
-import { TAP_TARGET, fonts, radius, space, type } from '../../../src/theme/tokens';
+import { colors } from '../../../src/theme/colors';
+import { fonts, radius, space, type } from '../../../src/theme/tokens';
 
 const TERMS = [
   'Required rate',
   'Powerplay',
+  'DRS',
+  'Free hit',
   'Run rate',
   'Strike rate',
   'Economy',
-  'Free hit',
-  'DRS',
   'Tension',
   'Win probability',
 ];
-const QUESTIONS = ['Should I start watching?', 'Who is winning?', 'What changed the match?'];
+const SUGGESTIONS = ['Should I start watching?', 'Who is winning this?', 'What just changed?'];
 const MAX_QUESTION = 200;
-
-type Asked = { kind: 'term' | 'question'; text: string };
+/** Older exchanges scroll away; keep the thread light. */
+const MAX_THREAD = 20;
 
 export default function ExplainTab() {
   const id = useMatchId();
   const feed = useMatchFeed(id);
   const language = useSettings((s) => s.language);
   const tone = useSettings((s) => s.tone);
-  const reduceMotion = useReducedMotion();
   const [draft, setDraft] = useState('');
-  const [asked, setAsked] = useState<Asked | null>(null);
+  const [thread, setThread] = useState<ChatEntry[]>([]);
+  const nextId = useRef(0);
+  const scroller = useRef<ScrollViewInstance>(null);
 
-  const answer = useMutation<AnswerResponse, Error, Asked>({
-    mutationFn: ({ kind, text }) => {
-      const base = { match_id: id, ball_index: bucket(feed.ballIndex, feed.balls[0]?.i), language, tone };
-      return kind === 'term' ? api.explain({ ...base, term: text }) : api.ask({ ...base, question: text });
+  const position = bucket(feed.ballIndex, feed.balls[0]?.i);
+  const busy = thread.some((e) => e.status === 'pending');
+
+  const fetchAnswer = useCallback(
+    (entry: ChatEntry) => {
+      const update = (patch: Partial<ChatEntry>) =>
+        setThread((all) => all.map((e) => (e.id === entry.id ? { ...e, ...patch } : e)));
+      const base = { match_id: id, ball_index: position, language, tone };
+      const request =
+        entry.kind === 'term'
+          ? api.explain({ ...base, term: entry.text })
+          : api.ask({ ...base, question: entry.text });
+      request.then(
+        (res) => update({ status: 'done', answer: res.answer, source: res.source }),
+        () => update({ status: 'error' }),
+      );
     },
-  });
+    [id, position, language, tone],
+  );
 
-  const run = (next: Asked) => {
-    setAsked(next);
-    answer.mutate(next);
+  const ask = (kind: ChatEntry['kind'], text: string) => {
+    if (busy) return;
+    const entry: ChatEntry = { id: nextId.current++, kind, text, status: 'pending' };
+    setThread((all) => [...all, entry].slice(-MAX_THREAD));
+    fetchAnswer(entry);
   };
+
+  const retry = useCallback(
+    (entry: ChatEntry) => {
+      setThread((all) => all.map((e) => (e.id === entry.id ? { ...e, status: 'pending' } : e)));
+      fetchAnswer(entry);
+    },
+    [fetchAnswer],
+  );
+
   const submit = () => {
     const question = draft.trim();
-    if (!question || answer.isPending) return;
-    run({ kind: 'question', text: question });
+    if (!question || busy) return;
+    ask('question', question);
     setDraft('');
   };
+  const canSend = Boolean(draft.trim()) && !busy;
+
+  if (!feed.info && !feed.isPending) return <MatchLoadError error={feed.error} onRetry={feed.refetch} />;
 
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        ref={scroller}
+        style={styles.flex}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        onContentSizeChange={() => {
+          if (thread.length > 0) scroller.current?.scrollToEnd({ animated: true });
+        }}
+      >
+        <OfflineBanner />
         <View style={styles.header}>
           <Text style={styles.title} accessibilityRole="header">
             Explain
           </Text>
-          <Text style={styles.subtitle}>
-            Cricket words in plain language, using this match as the example.
-          </Text>
+          <Text style={styles.subtitle}>Cricket in plain words, using this match as the example.</Text>
         </View>
-
         <View style={styles.group}>
           <Text style={styles.label}>TAP A TERM</Text>
           <View style={styles.chips}>
             {TERMS.map((term) => (
-              <Chip
-                key={term}
-                label={term}
-                selected={asked?.kind === 'term' && asked.text === term}
-                onPress={() => run({ kind: 'term', text: term })}
-              />
+              <Chip key={term} label={term} selected={false} onPress={() => ask('term', term)} />
             ))}
           </View>
         </View>
-
-        {asked && (
-          <View style={styles.answer} accessibilityLiveRegion="polite">
-            <Text style={styles.answerLabel}>
-              {asked.kind === 'term' ? asked.text.toUpperCase() : 'YOU ASKED'}
-            </Text>
-            {asked.kind === 'question' && <Text style={styles.question}>{asked.text}</Text>}
-            {answer.isPending ? (
-              <View style={styles.skeleton} accessible accessibilityLabel="Writing the answer">
-                <SkeletonBlock width="100%" height={18} />
-                <SkeletonBlock width="80%" height={18} />
-              </View>
-            ) : answer.error ? (
-              <View style={styles.errorRow}>
-                <Text style={styles.error}>Could not get an answer. Check your connection.</Text>
-                <Pressable
-                  onPress={() => run(asked)}
-                  accessibilityRole="button"
-                  style={({ pressed }) => [styles.retry, pressed && styles.pressed]}
-                >
-                  <Text style={styles.retryText}>Try again</Text>
-                </Pressable>
-              </View>
-            ) : answer.data ? (
-              <Animated.View
-                entering={reduceMotion ? undefined : FadeInDown.duration(300)}
-                style={styles.gap}
-              >
-                <Text style={styles.answerText}>{answer.data.answer}</Text>
-                <Text style={styles.source}>
-                  {answer.data.source === 'ai'
-                    ? 'Written by AI from the match facts'
-                    : 'From the Match Pulse glossary'}
-                </Text>
-              </Animated.View>
-            ) : null}
+        {thread.length === 0 ? (
+          <Text style={styles.empty}>
+            Or ask the match anything below. Answers only use what has happened so far, so no spoilers.
+          </Text>
+        ) : (
+          <View style={styles.thread}>
+            {thread.map((entry) => (
+              <ChatBubble key={entry.id} entry={entry} onRetry={retry} />
+            ))}
           </View>
         )}
-
-        <View style={styles.group}>
-          <Text style={styles.label}>ASK THE MATCH</Text>
-          <View style={styles.chips}>
-            {QUESTIONS.map((q) => (
-              <Chip key={q} label={q} selected={false} onPress={() => run({ kind: 'question', text: q })} />
-            ))}
-          </View>
-          <View style={styles.inputRow}>
-            <TextInput
-              value={draft}
-              onChangeText={setDraft}
-              onSubmitEditing={submit}
-              placeholder="Ask anything about this match"
-              placeholderTextColor={colors.muted}
-              maxLength={MAX_QUESTION}
-              returnKeyType="send"
-              style={styles.input}
-              accessibilityLabel="Ask a question about this match"
-            />
-            <Pressable
-              onPress={submit}
-              disabled={!draft.trim() || answer.isPending}
-              accessibilityRole="button"
-              accessibilityLabel="Ask"
-              accessibilityState={{ disabled: !draft.trim() || answer.isPending }}
-              style={({ pressed }) => [
-                styles.send,
-                (!draft.trim() || answer.isPending) && styles.sendDisabled,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={styles.sendText}>Ask</Text>
-            </Pressable>
-          </View>
-          <Text style={styles.hint}>Answers use only what has happened in this match so far.</Text>
-        </View>
-
-        <VoicePicker />
       </ScrollView>
+
+      <View style={styles.composer}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.suggestions}
+          keyboardShouldPersistTaps="handled"
+        >
+          {SUGGESTIONS.map((q) => (
+            <Chip key={q} label={q} selected={false} onPress={() => ask('question', q)} />
+          ))}
+        </ScrollView>
+        <View style={styles.inputRow}>
+          <TextInput
+            value={draft}
+            onChangeText={setDraft}
+            onSubmitEditing={submit}
+            placeholder="Ask the match"
+            placeholderTextColor={colors.muted}
+            maxLength={MAX_QUESTION}
+            returnKeyType="send"
+            style={styles.input}
+            accessibilityLabel="Ask the match a question"
+          />
+          <Pressable
+            onPress={submit}
+            disabled={!canSend}
+            accessibilityRole="button"
+            accessibilityLabel="Send question"
+            accessibilityState={{ disabled: !canSend }}
+            style={({ pressed }) => [styles.send, !canSend && styles.sendDisabled, pressed && styles.pressed]}
+          >
+            <Text style={styles.sendText}>Ask</Text>
+          </Pressable>
+        </View>
+      </View>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  content: { padding: space.lg, gap: space.xl, paddingBottom: space.xxl },
+  content: { padding: space.lg, gap: space.xl, paddingBottom: space.xl },
   header: { gap: 2 },
   title: { ...type.title, fontSize: 26, lineHeight: 32, color: colors.text },
   subtitle: { ...type.body, color: colors.muted },
   group: { gap: space.sm },
   label: { ...type.label, color: colors.muted },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  answer: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.card,
-    borderWidth: 1,
-    borderColor: withAlpha(colors.info, 0.5),
-    padding: space.lg,
+  empty: { ...type.body, color: colors.muted },
+  thread: { gap: space.lg },
+  composer: {
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    backgroundColor: colors.background,
+    paddingVertical: space.sm,
     gap: space.sm,
   },
-  answerLabel: { ...type.label, color: colors.info },
-  question: { ...type.bodyStrong, color: colors.muted },
-  answerText: { fontFamily: fonts.medium, fontSize: 18, lineHeight: 26, color: colors.text },
-  source: { ...type.small, color: colors.muted },
-  gap: { gap: space.sm },
-  skeleton: { gap: 10, paddingVertical: 4 },
-  errorRow: { gap: space.sm, alignItems: 'flex-start' },
-  error: { ...type.body, color: colors.text },
-  retry: {
-    minHeight: TAP_TARGET,
-    paddingHorizontal: space.lg,
-    borderRadius: radius.chip,
-    backgroundColor: colors.text,
-    justifyContent: 'center',
-  },
-  retryText: { ...type.bodyStrong, color: colors.onLight },
-  inputRow: { flexDirection: 'row', gap: space.sm, alignItems: 'center' },
+  suggestions: { gap: space.sm, paddingHorizontal: space.lg },
+  inputRow: { flexDirection: 'row', gap: space.sm, alignItems: 'center', paddingHorizontal: space.lg },
   input: {
     flex: 1,
     minHeight: 48,
@@ -231,6 +215,5 @@ const styles = StyleSheet.create({
   },
   sendDisabled: { opacity: 0.4 },
   sendText: { ...type.bodyStrong, color: colors.onLight },
-  hint: { ...type.small, color: colors.muted },
   pressed: { opacity: 0.8 },
 });

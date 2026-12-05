@@ -1,8 +1,8 @@
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { ApiError } from '../../../src/api/client';
-import { BallIcon, StumpsIcon } from '../../../src/components/icons';
+import { BallIcon } from '../../../src/components/icons';
 import { startsAtLabel } from '../../../src/components/MatchCard';
+import { MatchLoadError } from '../../../src/components/MatchLoadError';
 import { MatchOverview } from '../../../src/components/MatchOverview';
 import { OfflineBanner } from '../../../src/components/OfflineBanner';
 import { SixBurst, WicketFlash } from '../../../src/components/pulse/Celebrations';
@@ -42,21 +42,7 @@ export default function PulseTab() {
 
   if (!info || (feed.isPending && !board)) {
     if (feed.isPending) return <PulseSkeleton />;
-    const missing = feed.error instanceof ApiError && feed.error.status === 404;
-    return (
-      <View style={styles.content}>
-        <StateMessage
-          icon={<StumpsIcon color={colors.tensionHigh} />}
-          title={missing ? 'Match not found' : 'Could not load this match'}
-          body={
-            missing
-              ? 'It may have finished or been removed. Pick another from the list.'
-              : 'Check your connection and try again.'
-          }
-          action={missing ? undefined : { label: 'Try again', onPress: feed.refetch }}
-        />
-      </View>
-    );
+    return <MatchLoadError error={feed.error} onRetry={feed.refetch} />;
   }
 
   const refresh = (
