@@ -2,6 +2,29 @@
 
 > Never waste three hours. Never miss the moment that matters.
 
+<p align="center"><img src="docs/screenshot-pulse.png" alt="The Pulse screen during a last-over chase: score, Tension Meter and why-it-matters line" width="300"></p>
+
+- **Android app:** [download the latest APK](https://github.com/Suyog-Repal/match-pulse/releases/latest) (under *Assets*)
+- **Backend health check:** [match-pulse-rct0.onrender.com/v1/health](https://match-pulse-rct0.onrender.com/v1/health)
+  (the free server sleeps when idle; the first request can take up to a minute)
+
+### Web preview (optional)
+
+```bash
+cd mobile
+npm run export:web          # builds the static site in mobile/dist, pointing at EXPO_PUBLIC_API_BASE_URL
+```
+
+Upload the `mobile/dist` folder as a static site. The app is a single-page app, so every path must
+serve `index.html`:
+
+- **Netlify:** drag `mobile/dist` onto app.netlify.com/drop, or deploy it with a `_redirects` file
+  in `dist` containing `/*  /index.html  200`.
+- **Vercel:** `npx vercel deploy mobile/dist --prod`, with a `vercel.json` in `dist` containing
+  `{"rewrites": [{"source": "/(.*)", "destination": "/index.html"}]}`.
+
+The backend already allows every origin (`ALLOWED_ORIGINS="*"` in `render.yaml`).
+
 Match Pulse is a cricket companion for fans who cannot watch a whole match. Every match gets a live
 **Tension Meter** (0 to 100), a one-line **Why it matters** when tension spikes, a 20-second
 **Catch me up** brief, the **players** shaping the match, and plain-language **explanations**.
