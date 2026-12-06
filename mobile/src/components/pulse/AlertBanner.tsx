@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { SlideInUp, SlideOutUp, useReducedMotion } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Language, Moment } from '../../api/types';
 import { MOMENT_LABELS, alertText } from '../../match/format';
@@ -16,6 +17,8 @@ const SHOW_MS = 4000;
  */
 export function AlertBanner({ moment, language }: { moment: Moment | null; language: Language }) {
   const reduceMotion = useReducedMotion();
+  // Absolute children ignore the screen's safe-area padding: sit below the status bar explicitly.
+  const { top } = useSafeAreaInsets();
   const momentIndex = moment?.i ?? null;
   // Keyed on the ball index, not the object: a live poll returns a fresh copy of the same moment.
   const lastSeen = useRef<number | null>(momentIndex);
@@ -47,7 +50,7 @@ export function AlertBanner({ moment, language }: { moment: Moment | null; langu
     <Animated.View
       entering={reduceMotion ? undefined : SlideInUp.duration(300)}
       exiting={reduceMotion ? undefined : SlideOutUp.duration(300)}
-      style={styles.wrap}
+      style={[styles.wrap, { top: top + space.sm }]}
       pointerEvents="box-none"
     >
       <Pressable
@@ -74,7 +77,7 @@ export function AlertBanner({ moment, language }: { moment: Moment | null; langu
 }
 
 const styles = StyleSheet.create({
-  wrap: { position: 'absolute', top: space.sm, left: space.md, right: space.md, zIndex: 10 },
+  wrap: { position: 'absolute', left: space.md, right: space.md, zIndex: 10 },
   banner: {
     flexDirection: 'row',
     gap: space.md,

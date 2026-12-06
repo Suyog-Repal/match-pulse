@@ -34,9 +34,14 @@ export default function CatchUpTab() {
   const asOf = pinned ?? feed.ballIndex;
 
   const ready = Boolean(feed.info) && feed.mode !== 'upcoming' && !(feed.ballLevel && asOf === undefined);
-  const brief = useCatchup(id, asOf, feed.balls[0]?.i, language, tone, ready);
   const finished = Boolean(feed.board?.result);
-  const movedOn = feed.ballIndex !== undefined && asOf !== undefined && feed.ballIndex - asOf >= 6;
+  // Asked at the start of the fan's 6-ball bucket, or at the exact last ball once the result is in.
+  const askAt = bucket(asOf, feed.balls[0]?.i, finished ? feed.ballIndex : undefined);
+  const brief = useCatchup(id, askAt, language, tone, ready);
+  const movedOn =
+    feed.ballIndex !== undefined &&
+    asOf !== undefined &&
+    (feed.ballIndex - asOf >= 6 || (finished && asOf < feed.ballIndex));
 
   useEffect(() => {
     // A new brief or leaving the tab stops any reading in progress.
@@ -86,11 +91,10 @@ export default function CatchUpTab() {
   }
 
   const loading = !ready || brief.isFetching;
-  // The brief is written at the start of the fan's 6-ball bucket; label it with that ball's over.
-  const writtenAt = bucket(asOf, feed.balls[0]?.i);
+  // Label the brief with the over of the ball it was written at.
   const asOfOver =
-    feed.mode === 'replay' && writtenAt !== undefined
-      ? feed.balls.find((b) => b.i >= writtenAt)?.over
+    feed.mode === 'replay' && askAt !== undefined
+      ? feed.balls.find((b) => b.i >= askAt)?.over
       : undefined;
 
   return (

@@ -36,12 +36,18 @@ def _facts_block(facts: dict[str, Any]) -> str:
 
 
 def catchup_prompt(facts: dict[str, Any]) -> str:
+    # Once the result is in, the last part tells how it ended instead of looking ahead.
+    last = (
+        '"watch_for" (how the match finished: give the result in the past tense; nothing is left to play)'
+        if "result" in facts
+        else '"watch_for" (what decides it from here)'
+    )
     return (
         f"{_facts_block(facts)}\n\n"
         "Catch the fan up on this match in about 20 seconds of reading. Reply with a JSON object with "
         'exactly three string keys: "started" (how the match started, including the first innings if '
         'there was one), "turning_point" (the biggest change so far, or say it has been steady), and '
-        '"watch_for" (what decides it from here). One or two sentences each.'
+        f"{last}. One or two sentences each."
     )
 
 

@@ -10,7 +10,7 @@ import {
   useWindowDimensions,
   type ListRenderItem,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { LiveTenseWatch } from '../src/alerts/LiveTenseWatch';
 import { ApiError } from '../src/api/client';
@@ -61,6 +61,8 @@ function useSlowLoad(loading: boolean): boolean {
 export default function HomeScreen() {
   const { width } = useWindowDimensions();
   const { data, error, isPending, isRefetching, refetch } = useMatches();
+  // Android draws edge to edge: keep the last card clear of the navigation bar.
+  const { bottom } = useSafeAreaInsets();
   const { isConnected } = useNetInfo();
   const slow = useSlowLoad(isPending);
   const [filter, setFilter] = useState<MatchStatus | null>(null);
@@ -216,7 +218,7 @@ export default function HomeScreen() {
         ListHeaderComponent={header}
         ListEmptyComponent={empty}
         ItemSeparatorComponent={FeedGap}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingBottom: space.xxl + bottom }]}
         refreshControl={
           <RefreshControl
             refreshing={isRefetching}

@@ -12,7 +12,6 @@ import {
 } from 'react-native';
 
 import { api } from '../../../src/api/client';
-import { bucket } from '../../../src/api/queries';
 import { Chip } from '../../../src/components/Chip';
 import { ChatBubble, type ChatEntry } from '../../../src/components/explain/ChatBubble';
 import { MatchLoadError } from '../../../src/components/MatchLoadError';
@@ -49,7 +48,7 @@ export default function ExplainTab() {
   const nextId = useRef(0);
   const scroller = useRef<ScrollViewInstance>(null);
 
-  const position = bucket(feed.ballIndex, feed.balls[0]?.i);
+  const position = feed.askAt;
   const busy = thread.some((e) => e.status === 'pending');
 
   const fetchAnswer = useCallback(

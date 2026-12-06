@@ -5,6 +5,7 @@ import json
 import pytest
 
 from app.llm.client import LLMUnavailable, Tier
+from app.llm.prompts import catchup_prompt
 from app.models import AskRequest, CatchupRequest
 from app.services.ai import StoryService
 from app.services.cache import MemoryCache
@@ -121,3 +122,18 @@ async def test_position_never_rounds_back_into_the_first_innings() -> None:
     assert start % 6 != 0  # the bug only shows when the chase does not start on a bucket edge
     ctx, position = await service.context(THRILLER, start)
     assert int(position) >= start and ctx.state.innings == 2
+
+
+@pytest.mark.anyio
+async def test_final_ball_is_not_rounded_and_the_brief_tells_how_it_ended() -> None:
+    service = _service(FakeLLM([GOOD]))
+    timeline = await get_match_service().get_timeline(THRILLER)
+    assert timeline is not None
+    end = timeline.chase[-1].i
+    ctx, position = await service.context(THRILLER, end)
+    assert int(position) == end and ctx.state.finished
+    facts = ctx.facts()
+    assert "result" in facts
+    assert "past tense" in catchup_prompt(facts) and "from here" not in catchup_prompt(facts)
+    mid, _ = await service.context(THRILLER, timeline.chase[0].i)
+    assert "from here" in catchup_prompt(mid.facts())

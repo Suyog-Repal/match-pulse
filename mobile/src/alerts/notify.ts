@@ -9,6 +9,8 @@ export const TENSE_AT = 70;
 /** Tension must fall back below this before the same match can alert again. */
 const REARM_BELOW = 60;
 const CHANNEL = 'tension';
+/** Set once our Android channel exists; until then alerts go to the default channel. */
+let channelReady = false;
 
 /** expo-notifications supports Android and iOS only; on web the in-app banners do the job. */
 export const notificationsSupported = Platform.OS === 'android' || Platform.OS === 'ios';
@@ -29,11 +31,17 @@ if (notificationsSupported) {
 export async function ensureNotificationPermission(): Promise<boolean> {
   if (!notificationsSupported) return false;
   if (Platform.OS === 'android') {
-    // Android 13+ only shows the permission prompt once a channel exists.
-    await Notifications.setNotificationChannelAsync(CHANNEL, {
-      name: 'Tension alerts',
-      importance: AndroidImportance.HIGH,
-    });
+    // Our own channel lets the fan tune these alerts in system settings. Expo Go on recent Android can
+    // reject the call while reading the channel back; alerts then use the default channel, so carry on.
+    try {
+      await Notifications.setNotificationChannelAsync(CHANNEL, {
+        name: 'Tension alerts',
+        importance: AndroidImportance.HIGH,
+      });
+      channelReady = true;
+    } catch (error) {
+      console.warn('Could not create the tension alerts channel', error);
+    }
   }
   const current = await Notifications.getPermissionsAsync();
   if (current.granted) return true;
@@ -71,7 +79,7 @@ export function useTenseAlert(matchId: string, tension: number | undefined, titl
     if (!crossedIntoTense(matchId, tension)) return;
     void Notifications.scheduleNotificationAsync({
       content: { title, body, data: { matchId } },
-      trigger: Platform.OS === 'android' ? { channelId: CHANNEL } : null,
+      trigger: Platform.OS === 'android' && channelReady ? { channelId: CHANNEL } : null,
     });
   }, [watching, matchId, tension, title, body]);
 }

@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 
-import { useLiveState, useMatchInfo, useTimeline } from '../api/queries';
+import { bucket, useLiveState, useMatchInfo, useTimeline } from '../api/queries';
 import type { BallState, MatchInfo, Moment } from '../api/types';
 import { chaseStatusLine, resultLine, tensionLabel } from './format';
 import { type Speed, useReplayClock } from './replayClock';
@@ -55,6 +55,11 @@ export interface MatchFeed {
   replay: ReplayControls | null;
   /** The fan's position, sent with AI requests so answers never run ahead of what they have seen. */
   ballIndex: number | undefined;
+  /**
+   * Where AI and player requests are asked from: the fan's position rounded down to the backend's 6-ball
+   * cache bucket (counted from the chase's first ball), or the exact last ball once the match is over.
+   */
+  askAt: number | undefined;
   refetch: () => void;
 }
 
@@ -92,7 +97,7 @@ export function useMatchFeed(matchId: string): MatchFeed {
   const timeline = timelineQuery.data;
   const live = stateQuery.data;
 
-  return useMemo<MatchFeed>(() => {
+  const feed = useMemo<Omit<MatchFeed, 'askAt'>>(() => {
     const base = {
       info,
       mode,
@@ -104,7 +109,7 @@ export function useMatchFeed(matchId: string): MatchFeed {
         if (mode === 'live') void stateQuery.refetch();
       },
     };
-    const empty: MatchFeed = {
+    const empty: Omit<MatchFeed, 'askAt'> = {
       ...base,
       isPending: true,
       board: null,
@@ -197,4 +202,9 @@ export function useMatchFeed(matchId: string): MatchFeed {
       ballIndex: ball?.i,
     };
   }, [info, mode, ballLevel, timeline, live, clock, matchId, infoQuery, timelineQuery, stateQuery]);
+
+  return useMemo<MatchFeed>(() => {
+    const finalBall = feed.board?.result ? feed.ballIndex : undefined;
+    return { ...feed, askAt: bucket(feed.ballIndex, feed.balls[0]?.i, finalBall) };
+  }, [feed]);
 }

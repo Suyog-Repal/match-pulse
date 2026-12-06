@@ -23,7 +23,7 @@ export default function PlayersTab() {
   const feed = useMatchFeed(id);
   const ready =
     Boolean(feed.info) && feed.mode !== 'upcoming' && !(feed.ballLevel && feed.ballIndex === undefined);
-  const players = usePlayers(id, feed.ballIndex, feed.balls[0]?.i, ready, feed.mode === 'live');
+  const players = usePlayers(id, feed.askAt, ready, feed.mode === 'live');
   const [filter, setFilter] = useState<Filter>('all');
 
   const teams = useMemo(() => feed.info?.teams.map((t) => t.code) ?? [], [feed.info]);

@@ -2,7 +2,7 @@ import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ensureNotificationPermission, notificationsSupported, TENSE_AT } from '../src/alerts/notify';
 import { BackIcon } from '../src/components/icons';
@@ -78,6 +78,7 @@ export default function SettingsScreen() {
   const watched = useSettings((s) => s.watched.length);
   const clearWatched = useSettings((s) => s.clearWatched);
   const [blocked, setBlocked] = useState(false);
+  const { bottom } = useSafeAreaInsets();
 
   const changeHaptics = (on: boolean) => {
     setHaptics(on);
@@ -110,7 +111,7 @@ export default function SettingsScreen() {
           Settings
         </Text>
       </View>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: space.xxl + bottom }]}>
         <Section title="Your voice">
           <Text style={styles.cardNote}>
             Used for alerts, briefs and answers everywhere. You can still change them on any match.

@@ -23,8 +23,14 @@ export const queryKeys = {
  * The backend caches AI answers per 6-ball bucket counted from the chase's first ball (ball indexes span
  * both innings, so rounding the raw index could land in the first innings). Same bucket, same answer.
  */
-export function bucket(ballIndex: number | undefined, chaseStart: number | undefined): number | undefined {
+export function bucket(
+  ballIndex: number | undefined,
+  chaseStart: number | undefined,
+  /** The match's last ball once it is over: never rounded, since the result is no longer a spoiler. */
+  finalBall?: number,
+): number | undefined {
   if (ballIndex === undefined) return undefined;
+  if (finalBall !== undefined && ballIndex >= finalBall) return ballIndex;
   const start = chaseStart ?? 0;
   return start + Math.floor(Math.max(ballIndex - start, 0) / 6) * 6;
 }
@@ -78,14 +84,7 @@ export function useTimeline(id: string, enabled: boolean, live: boolean) {
 }
 
 /** Player cards at the fan's position, refreshed once an over; the old cards stay up while it loads. */
-export function usePlayers(
-  id: string,
-  ballIndex: number | undefined,
-  chaseStart: number | undefined,
-  enabled: boolean,
-  live: boolean,
-) {
-  const position = bucket(ballIndex, chaseStart);
+export function usePlayers(id: string, position: number | undefined, enabled: boolean, live: boolean) {
   return useQuery({
     queryKey: queryKeys.players(id, position),
     queryFn: () => api.players(id, position),
@@ -99,13 +98,11 @@ export function usePlayers(
 /** The 20-second brief at a fixed position: it only regenerates when the fan asks or changes language/tone. */
 export function useCatchup(
   id: string,
-  ballIndex: number | undefined,
-  chaseStart: number | undefined,
+  position: number | undefined,
   language: Language,
   tone: Tone,
   enabled: boolean,
 ) {
-  const position = bucket(ballIndex, chaseStart);
   return useQuery({
     queryKey: queryKeys.catchup(id, position, language, tone),
     queryFn: () => api.catchup({ match_id: id, ball_index: position, language, tone }),
