@@ -1,0 +1,338 @@
+# Official release: runs when a version tag is pushed (vX.Y.Z, vX.Y.Z-beta.N or vX.Y.Z-rc.N).
+#
+#   validate  tag format and limits, tag = app.json version, commit reachable from main, no existing release
+#   checks    mobile and backend checks on the tagged commit
+#   build     signed APK + AAB from the tagged commit, in the "android-release" environment, then verified
+#   publish   draft release -> upload -> re-download and verify -> publish (pre-release for beta/RC)
+#
+# Signing secrets live in the android-release environment, which only v* tags may use. A missing secret
+# stops the build; nothing here can fall back to the debug key.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  validate:
+    name: Validate tag
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      version_code: ${{ steps.version.outputs.version_code }}
+      sha: ${{ steps.commit.outputs.sha }}
+      make_latest: ${{ steps.latest.outputs.make_latest }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Test the release rules
+        run: bash .github/scripts/release-version.sh --self-test
+
+      - name: Parse the tag
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: bash .github/scripts/release-version.sh parse "$TAG" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Pin the tagged commit
+        id: commit
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          sha=$(git rev-parse "refs/tags/$TAG^{commit}")
+          if [[ $sha != "$GITHUB_SHA" ]]; then
+            echo "::error::Tag $TAG points to $sha but this run was started for $GITHUB_SHA. Was the tag moved?"
+            exit 1
+          fi
+          echo "sha=$sha" >>"$GITHUB_OUTPUT"
+
+      - name: Tagged commit must be on main
+        env:
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          if ! git merge-base --is-ancestor "$SHA" origin/main; then
+            echo "::error::Commit $SHA is not reachable from main. Merge it into main, then tag the merged commit."
+            exit 1
+          fi
+
+      - name: Tag must match app.json
+        env:
+          SHA: ${{ steps.commit.outputs.sha }}
+          TAG: ${{ steps.version.outputs.tag }}
+          BASE: ${{ steps.version.outputs.base }}
+        run: |
+          app_version=$(git show "$SHA:mobile/app.json" | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).expo.version")
+          if [[ $app_version != "$BASE" ]]; then
+            echo "::error::Tag $TAG is for $BASE but mobile/app.json says $app_version. Bump app.json first, or fix the tag."
+            exit 1
+          fi
+
+      - name: No release for this tag yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if out=$(gh release view "$TAG" --json tagName 2>&1); then
+            echo "::error::A release for $TAG already exists. Releases are never overwritten: delete it on purpose, or tag a new version."
+            exit 1
+          fi
+          if [[ $out != *"release not found"* ]]; then
+            echo "::error::Could not check for an existing release: $out"
+            exit 1
+          fi
+
+      - name: Decide "Latest"
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          # Compare with published stable releases, not tags: a tag that failed validation must not
+          # stop later releases from becoming Latest.
+          published=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName --jq '.[].tagName')
+          mapfile -t tags <<<"$published"
+          echo "make_latest=$(bash .github/scripts/release-version.sh is-latest "$TAG" "${tags[@]}")" | tee -a "$GITHUB_OUTPUT"
+
+  checks:
+    name: Checks
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validate.outputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/project-checks
+
+  build:
+    name: Signed Android build
+    needs: [validate, checks]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: android-release
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.validate.outputs.version }}
+      VERSION_CODE: ${{ needs.validate.outputs.version_code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validate.outputs.sha }}
+          persist-credentials: false
+
+      - name: Confirm the checkout is the tagged commit
+        env:
+          SHA: ${{ needs.validate.outputs.sha }}
+        run: test "$(git rev-parse HEAD)" = "$SHA"
+
+      - name: Restore the release keystore
+        id: keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=()
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            [[ -n ${!name} ]] || missing+=("$name")
+          done
+          if ((${#missing[@]})); then
+            echo "::error::Missing signing secrets in the android-release environment: ${missing[*]}. No release is built without them."
+            exit 1
+          fi
+
+          keystore="$RUNNER_TEMP/release.keystore"
+          (umask 077 && tr -d '\r\n\t ' <<<"$ANDROID_KEYSTORE_BASE64" | base64 --decode >"$keystore")
+
+          if ! details=$(keytool -list -v -keystore "$keystore" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" 2>&1); then
+            echo "::error::The keystore could not be opened with ANDROID_KEYSTORE_PASSWORD, or it has no key named ANDROID_KEY_ALIAS."
+            exit 1
+          fi
+          if [[ $ANDROID_KEY_ALIAS == androiddebugkey || $details == *"CN=Android Debug"* ]]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 holds the Android debug key. Releases need your private key."
+            exit 1
+          fi
+          sha256=$(sed -n 's/^[[:space:]]*SHA256: //p' <<<"$details" | head -n1 | tr -d ':' | tr 'A-F' 'a-f')
+          if [[ ! $sha256 =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Could not read the release certificate fingerprint."
+            exit 1
+          fi
+          echo "path=$keystore" >>"$GITHUB_OUTPUT"
+          echo "cert_sha256=$sha256" >>"$GITHUB_OUTPUT"
+          echo "Release certificate SHA-256: $sha256"
+
+      - uses: ./.github/actions/android-build
+        with:
+          api-base-url: ${{ vars.EXPO_PUBLIC_API_BASE_URL }}
+          gradle-tasks: ":app:assembleRelease :app:bundleRelease"
+          signing: release
+          keystore-path: ${{ steps.keystore.outputs.path }}
+          keystore-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
+          key-password: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          version-code: ${{ needs.validate.outputs.version_code }}
+          version-name: ${{ needs.validate.outputs.version }}
+          gradle-cache: "false"
+
+      - name: Verify signatures and version
+        env:
+          CERT: ${{ steps.keystore.outputs.cert_sha256 }}
+        run: |
+          apk=mobile/android/app/build/outputs/apk/release/app-release.apk
+          aab=mobile/android/app/build/outputs/bundle/release/app-release.aab
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)
+
+          apk_certs=$("$tools/apksigner" verify --verbose --print-certs "$apk")
+          # Every signer of every scheme ("Signer #1 ...", "V3.0 Signer: ...") must be the release key.
+          apk_shas=$(sed -n 's/.*certificate SHA-256 digest: \([0-9a-f]\{64\}\).*/\1/p' <<<"$apk_certs" | sort -u)
+          if [[ $apk_certs == *"CN=Android Debug"* || $apk_shas != "$CERT" ]]; then
+            echo "::error::The APK is not signed (only) with the release key; found: ${apk_shas:-nothing}."
+            exit 1
+          fi
+
+          if [[ $(jarsigner -verify "$aab") != *"jar verified."* ]]; then
+            echo "::error::The AAB signature does not verify."
+            exit 1
+          fi
+          aab_certs=$(keytool -printcert -jarfile "$aab")
+          aab_sha=$(sed -n 's/^[[:space:]]*SHA256: //p' <<<"$aab_certs" | head -n1 | tr -d ':' | tr 'A-F' 'a-f')
+          if [[ $aab_certs == *"CN=Android Debug"* || $aab_sha != "$CERT" ]]; then
+            echo "::error::The AAB is not signed with the release key (got ${aab_sha:-nothing})."
+            exit 1
+          fi
+
+          badging=$("$tools/aapt2" dump badging "$apk" | head -n1)
+          if [[ $badging != *"versionCode='$VERSION_CODE'"* || $badging != *"versionName='$VERSION'"* ]]; then
+            echo "::error::Unexpected version in the APK: $badging"
+            exit 1
+          fi
+          echo "Signed with the release key; $badging"
+
+      - name: Package release files
+        run: |
+          mkdir -p dist
+          cp mobile/android/app/build/outputs/apk/release/app-release.apk "dist/matchpulse-$VERSION.apk"
+          cp mobile/android/app/build/outputs/bundle/release/app-release.aab "dist/matchpulse-$VERSION.aab"
+          (cd dist && sha256sum "matchpulse-$VERSION.apk" "matchpulse-$VERSION.aab" >SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-files
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Remove the keystore
+        if: always()
+        env:
+          KEYSTORE: ${{ steps.keystore.outputs.path }}
+        run: |
+          if [[ -n $KEYSTORE ]]; then rm -f "$KEYSTORE"; fi
+
+  publish:
+    name: Publish release
+    needs: [validate, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.validate.outputs.tag }}
+      VERSION: ${{ needs.validate.outputs.version }}
+      PRERELEASE: ${{ needs.validate.outputs.prerelease }}
+      MAKE_LATEST: ${{ needs.validate.outputs.make_latest }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-files
+          path: dist
+
+      - name: Check the build files
+        run: |
+          expected=$(printf '%s\n' SHA256SUMS.txt "matchpulse-$VERSION.aab" "matchpulse-$VERSION.apk" | sort)
+          actual=$(find dist -mindepth 1 -maxdepth 1 -printf '%f\n' | sort)
+          if [[ $actual != "$expected" ]]; then
+            echo "::error::Unexpected release files:"$'\n'"$actual"
+            exit 1
+          fi
+          (cd dist && sha256sum --check --strict SHA256SUMS.txt)
+
+      - name: Refuse to overwrite a release
+        run: |
+          if gh release view "$TAG" --json tagName >/dev/null 2>&1; then
+            echo "::error::A release (or draft) for $TAG already exists. Nothing was changed."
+            exit 1
+          fi
+
+      - name: Create the draft release
+        id: draft
+        run: |
+          flags=(--draft --verify-tag --generate-notes --title "Match Pulse $VERSION")
+          if [[ $PRERELEASE == true ]]; then flags+=(--prerelease); fi
+          gh release create "$TAG" "${flags[@]}"
+          echo "created=true" >>"$GITHUB_OUTPUT"
+
+      - name: Upload the files
+        run: gh release upload "$TAG" dist/*
+
+      - name: Verify the uploaded files
+        run: |
+          mkdir check
+          gh release download "$TAG" --dir check
+          downloaded=$(find check -mindepth 1 -maxdepth 1 -printf '%f\n' | sort)
+          built=$(find dist -mindepth 1 -maxdepth 1 -printf '%f\n' | sort)
+          if [[ $downloaded != "$built" ]]; then
+            echo "::error::The release's files differ from the build's."
+            exit 1
+          fi
+          cp dist/SHA256SUMS.txt check/expected.sha256
+          (cd check && sha256sum --check --strict expected.sha256)
+          cmp dist/SHA256SUMS.txt check/SHA256SUMS.txt
+
+      - name: Publish
+        run: |
+          latest=false
+          if [[ $PRERELEASE != true && $MAKE_LATEST == true ]]; then latest=true; fi
+          gh release edit "$TAG" --draft=false --latest="$latest"
+          {
+            echo "### Released $TAG"
+            echo "- Pre-release: $PRERELEASE"
+            echo "- Marked Latest: $latest"
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the unfinished draft
+        if: failure() && steps.draft.outputs.created == 'true'
+        run: |
+          if [[ $(gh release view "$TAG" --json isDraft --jq .isDraft) == true ]]; then
+            gh release delete "$TAG" --yes
+            echo "Deleted the draft release for $TAG; the tag is kept."
+          fi

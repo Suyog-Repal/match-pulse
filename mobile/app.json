@@ -28,6 +28,7 @@
       "favicon": "./assets/icon.png"
     },
     "plugins": [
+      "./plugins/withAndroidReleaseSigning",
       "expo-router",
       "expo-status-bar",
       [

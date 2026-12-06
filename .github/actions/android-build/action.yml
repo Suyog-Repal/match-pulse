@@ -1,0 +1,118 @@
+name: Android build
+description: >
+  Generates mobile/android with Expo prebuild (release signing comes from plugins/withAndroidReleaseSigning.js)
+  and runs Gradle. Outputs land in mobile/android/app/build/outputs/{apk,bundle}/release/.
+  Needs the repository checked out.
+
+inputs:
+  api-base-url:
+    description: Backend URL baked into the app (EXPO_PUBLIC_API_BASE_URL), from a repository variable.
+    required: true
+  gradle-tasks:
+    description: Space-separated Gradle tasks, e.g. ":app:assembleRelease :app:bundleRelease".
+    required: true
+  signing:
+    description: >
+      "release" signs with the keystore inputs below and fails if any is empty;
+      "debug" signs with the Android debug key (development builds only).
+    required: true
+  keystore-path:
+    description: Path to the decoded release keystore (signing "release").
+    default: ""
+  keystore-password:
+    description: Keystore password (signing "release").
+    default: ""
+  key-alias:
+    description: Key alias (signing "release").
+    default: ""
+  key-password:
+    description: Key password (signing "release").
+    default: ""
+  version-code:
+    description: Android versionCode; empty keeps the one in app.json.
+    default: ""
+  version-name:
+    description: Android versionName; empty keeps the version in app.json.
+    default: ""
+  gradle-cache:
+    description: '"true" to use the Gradle cache. Release builds turn it off so no branch build can feed them.'
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Check inputs
+      shell: bash
+      env:
+        API_BASE_URL: ${{ inputs.api-base-url }}
+        SIGNING: ${{ inputs.signing }}
+        TASKS: ${{ inputs.gradle-tasks }}
+      run: |
+        if [[ -z $API_BASE_URL ]]; then
+          echo "::error::The EXPO_PUBLIC_API_BASE_URL repository variable is empty. Set it under Settings > Secrets and variables > Actions > Variables."
+          exit 1
+        fi
+        if [[ ! $API_BASE_URL =~ ^https?://[^[:space:]]+$ ]]; then
+          echo "::error::EXPO_PUBLIC_API_BASE_URL must be an http(s) URL."
+          exit 1
+        fi
+        if [[ $SIGNING != release && $SIGNING != debug ]]; then
+          echo "::error::signing must be \"release\" or \"debug\", got \"$SIGNING\"."
+          exit 1
+        fi
+        if [[ ! $TASKS =~ ^[:A-Za-z\ ]+$ ]]; then
+          echo "::error::gradle-tasks may only contain task paths separated by spaces."
+          exit 1
+        fi
+
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: mobile/package-lock.json
+
+    - uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: "17"
+
+    - uses: gradle/actions/setup-gradle@v6
+      with:
+        cache-disabled: ${{ inputs.gradle-cache != 'true' }}
+
+    - name: Install dependencies
+      shell: bash
+      working-directory: mobile
+      run: npm ci
+
+    - name: Generate the Android project
+      shell: bash
+      working-directory: mobile
+      env:
+        CI: "1"
+        MATCHPULSE_VERSION_CODE: ${{ inputs.version-code }}
+        MATCHPULSE_VERSION_NAME: ${{ inputs.version-name }}
+      run: npx expo prebuild --platform android --clean --no-install
+
+    - name: Build with Gradle
+      shell: bash
+      working-directory: mobile/android
+      env:
+        EXPO_PUBLIC_API_BASE_URL: ${{ inputs.api-base-url }}
+        NODE_ENV: production
+        SIGNING: ${{ inputs.signing }}
+        TASKS: ${{ inputs.gradle-tasks }}
+        ANDROID_KEYSTORE_PATH: ${{ inputs.keystore-path }}
+        ANDROID_KEYSTORE_PASSWORD: ${{ inputs.keystore-password }}
+        ANDROID_KEY_ALIAS: ${{ inputs.key-alias }}
+        ANDROID_KEY_PASSWORD: ${{ inputs.key-password }}
+      run: |
+        args=(--console=plain --no-daemon)
+        if [[ $SIGNING == debug ]]; then
+          # Development builds only: release variant, signed with the public Android debug key.
+          args+=(-PmatchpulseDevSigning=true)
+          unset ANDROID_KEYSTORE_PATH ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD
+        fi
+        # Word splitting is intended: TASKS was checked to hold only task paths and spaces.
+        # shellcheck disable=SC2086
+        ./gradlew $TASKS "${args[@]}"

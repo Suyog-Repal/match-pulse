@@ -1,0 +1,74 @@
+# Development build: run by hand from any branch (Actions > Development build > Run workflow).
+# Builds a release-variant APK signed with the public Android debug key, for testing only, and keeps it as
+# a workflow artifact. It never creates tags or releases and never reads the production signing secrets.
+name: Development build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-build-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  checks:
+    name: Checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/project-checks
+
+  build:
+    name: Android APK (debug-signed)
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Name the build
+        id: meta
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          version=$(node -p "require('./mobile/app.json').expo.version")
+          branch=$(tr -c 'A-Za-z0-9._-' '-' <<<"$REF_NAME" | sed 's/-*$//')
+          short_sha=$(git rev-parse --short=8 HEAD)
+          echo "version_name=$version-dev.$RUN_NUMBER" >>"$GITHUB_OUTPUT"
+          echo "file=matchpulse-$version-dev.$RUN_NUMBER-$branch-$short_sha-debug-signed.apk" >>"$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/android-build
+        with:
+          api-base-url: ${{ vars.EXPO_PUBLIC_API_BASE_URL }}
+          gradle-tasks: ":app:assembleRelease"
+          signing: debug
+          version-name: ${{ steps.meta.outputs.version_name }}
+
+      - name: Collect the APK
+        env:
+          FILE: ${{ steps.meta.outputs.file }}
+        run: |
+          mkdir -p out
+          cp mobile/android/app/build/outputs/apk/release/app-release.apk "out/$FILE"
+          (cd out && sha256sum "$FILE" >"$FILE.sha256")
+          ls -l out
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.meta.outputs.file }}
+          path: out/
+          retention-days: 14
+          if-no-files-found: error

@@ -402,5 +402,39 @@ templates. The app itself was built with Claude Code.
 
 ## CI and release workflows
 
-Not added yet: the GitHub Actions dev-build and tag-release workflows are waiting for approval of
-the proposal.
+Two independent GitHub Actions workflows build Android with Expo prebuild and Gradle (not EAS; `eas.json`
+is only for local EAS builds). iOS is not built in CI.
+
+| Workflow | Trigger | Output |
+|---|---|---|
+| `dev-build.yml` | Manual (Actions > Development build > Run workflow), any branch | APK signed with the public debug key, named `...-debug-signed.apk`, kept 14 days as a workflow artifact. No tags, no releases. |
+| `release.yml` | Pushing a tag `vX.Y.Z`, `vX.Y.Z-beta.N` or `vX.Y.Z-rc.N` | Signed APK + AAB + `SHA256SUMS.txt` on a GitHub Release. Beta and RC are pre-releases; the highest stable version is Latest. |
+
+The release workflow refuses to continue when:
+- the tag is badly formed or out of range (minor or patch above 99, beta or RC number above 39);
+- the tag does not match `version` in `mobile/app.json` (`v0.1.0-rc.1` needs `0.1.0`);
+- the tagged commit is not on `main`;
+- a release for the tag already exists (nothing is overwritten);
+- a signing secret is missing, or the keystore holds the Android debug key.
+
+It builds the exact tagged commit, checks that the APK and AAB are signed with your key and carry the
+expected version, creates a draft release with generated notes, uploads, downloads again to compare
+checksums, and only then publishes. If any step fails, the draft is deleted (the tag stays).
+
+Parts:
+- `mobile/plugins/withAndroidReleaseSigning.js`: config plugin that makes prebuild sign release builds
+  with `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and
+  `ANDROID_KEY_PASSWORD`, and fail without them. Debug signing needs `-PmatchpulseDevSigning=true`.
+- `.github/actions/android-build` and `.github/actions/project-checks`: shared steps.
+- `.github/scripts/release-version.sh`: tag rules and versionCode
+  (`X*1000000 + Y*10000 + Z*100 + stage`, stage = beta N, 40 + RC N, or 99 for stable).
+  Run `bash .github/scripts/release-version.sh --self-test` after changing it.
+
+One-time setup (repository Settings):
+- Variables > Actions: `EXPO_PUBLIC_API_BASE_URL` (the deployed backend URL).
+- Environments: `android-release`, deployment tags limited to `v*`, holding the secrets
+  `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
+
+To release: set `version` in `mobile/app.json`, merge to `main`, then
+`git tag v0.1.0 && git push origin v0.1.0`. Keep the keystore and its passwords backed up outside the
+repository: Android updates must be signed with the same key.
