@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 
 import type { MatchInfo } from '../api/types';
+import { playedOn } from '../match/format';
 import { colors } from '../theme/colors';
 import { radius, space, type } from '../theme/tokens';
 
@@ -16,6 +17,7 @@ function Row({ label, value }: { label: string; value: string }) {
 /** Match details (venue, toss, first innings, top performers) and what coverage this match has. */
 export function MatchOverview({ info }: { info: MatchInfo }) {
   const fi = info.first_innings;
+  const played = info.status === 'replay' ? playedOn(info.starts_at) : null;
   return (
     <View style={styles.stack}>
       {!info.capabilities.ball_by_ball && info.status !== 'upcoming' && (
@@ -38,6 +40,7 @@ export function MatchOverview({ info }: { info: MatchInfo }) {
             value={info.city && !info.venue.includes(info.city) ? `${info.venue}, ${info.city}` : info.venue}
           />
         )}
+        {played && <Row label="Played on" value={played} />}
         <Row label="Format" value={info.format} />
         {info.toss && <Row label="Toss" value={`${info.toss.winner} chose to ${info.toss.decision}`} />}
         {fi && <Row label="First innings" value={`${fi.team} ${fi.score}/${fi.wickets} (${fi.overs} ov)`} />}

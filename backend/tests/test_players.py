@@ -1,6 +1,6 @@
-from app.engine.players import impact_scores, key_duel, player_stats
+from app.engine.players import how_out, impact_scores, key_duel, player_stats
 from app.engine.timeline import analyse_chase
-from app.models import BallState
+from app.models import BallState, Dismissal
 from tests.helpers import ball
 
 
@@ -27,6 +27,17 @@ def test_stat_lines() -> None:
     assert stats["B"].out and stats["B"].stat_line.startswith("0 (1)")
     assert stats["X"].wickets == 1
     assert stats["X"].stat_line == "1-0-14-1 Econ 14.0"
+    assert stats["A"].batted and not stats["A"].out and stats["A"].how_out is None
+    assert stats["B"].how_out == "Caught off X"  # the test delivery names no fielder
+    assert not stats["X"].batted and stats["X"].maidens == 0
+
+
+def test_how_out_reads_in_plain_words() -> None:
+    assert how_out(Dismissal(player_out="A", kind="caught", fielders=["F"]), "B") == "Caught by F off B"
+    assert how_out(Dismissal(player_out="A", kind="lbw"), "B") == "LBW to B"
+    assert how_out(Dismissal(player_out="A", kind="stumped", fielders=["K"]), "B") == "Stumped by K off B"
+    assert how_out(Dismissal(player_out="A", kind="run out", fielders=["F"]), "B") == "Run out (F)"
+    assert how_out(Dismissal(player_out="A", kind="hit wicket"), "B") == "Hit wicket"
 
 
 def test_impact_is_normalised() -> None:

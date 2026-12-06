@@ -431,9 +431,11 @@ Parts:
   Run `bash .github/scripts/release-version.sh --self-test` after changing it.
 
 One-time setup (repository Settings):
-- Variables > Actions: `EXPO_PUBLIC_API_BASE_URL` (the deployed backend URL).
+- Variables > Actions: `EXPO_PUBLIC_API_BASE_URL` (the deployed backend URL, ending in `/v1`).
 - Environments: `android-release`, deployment tags limited to `v*`, holding the secrets
   `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
+  A PKCS12 keystore (the keytool default) has one password: give both password secrets that value,
+  without a trailing newline. The release run checks this before building.
 
 To release: set `version` in `mobile/app.json`, merge to `main`, then
 `git tag v0.1.0 && git push origin v0.1.0`. Keep the keystore and its passwords backed up outside the

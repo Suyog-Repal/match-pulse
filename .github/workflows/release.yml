@@ -167,12 +167,25 @@ jobs:
             echo "::error::Missing signing secrets in the android-release environment: ${missing[*]}. No release is built without them."
             exit 1
           fi
+          # Android's signer rejects anything but printable ASCII, so a pasted line break would only fail after the build.
+          for name in ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ $(LC_ALL=C tr -cd ' -~' <<<"${!name}") != "${!name}" ]]; then
+              echo "::error::$name contains a line break, tab or non-ASCII character. Set the secret again, typing or pasting the value without a trailing newline."
+              exit 1
+            fi
+          done
 
           keystore="$RUNNER_TEMP/release.keystore"
           (umask 077 && tr -d '\r\n\t ' <<<"$ANDROID_KEYSTORE_BASE64" | base64 --decode >"$keystore")
 
           if ! details=$(keytool -list -v -keystore "$keystore" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" 2>&1); then
             echo "::error::The keystore could not be opened with ANDROID_KEYSTORE_PASSWORD, or it has no key named ANDROID_KEY_ALIAS."
+            exit 1
+          fi
+          # keytool ignores a separate key password for PKCS12, but the Android signer uses it, so they must match.
+          store_type=$(keytool -list -keystore "$keystore" -storepass:env ANDROID_KEYSTORE_PASSWORD | sed -n 's/^Keystore type: //p')
+          if [[ $store_type == PKCS12 && $ANDROID_KEY_PASSWORD != "$ANDROID_KEYSTORE_PASSWORD" ]]; then
+            echo "::error::ANDROID_KEY_PASSWORD differs from ANDROID_KEYSTORE_PASSWORD. A PKCS12 keystore has one password: set both secrets to it."
             exit 1
           fi
           if [[ $ANDROID_KEY_ALIAS == androiddebugkey || $details == *"CN=Android Debug"* ]]; then

@@ -53,6 +53,8 @@ def test_timeline(client: TestClient) -> None:
     assert len(timeline["balls"]) > 100
     assert {m["kind"] for m in timeline["moments"]} >= {"swing", "final-over"}
     assert all(m["alert"]["hindi"] for m in timeline["moments"])
+    first = timeline["first_innings"]
+    assert {b["innings"] for b in first} == {1} and first[-1]["i"] < timeline["balls"][0]["i"]
 
 
 def test_players(client: TestClient) -> None:

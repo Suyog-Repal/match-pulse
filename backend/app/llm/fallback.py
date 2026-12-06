@@ -1,7 +1,7 @@
 """Template text used when no LLM is configured or a call fails, so the app never shows an empty state."""
 
 from app.engine.moments import DetectedMoment, pct
-from app.llm.context import StoryContext
+from app.llm.context import StoryContext, when_line, where_line
 from app.models import AnswerResponse, CatchupResponse, Language, MomentAlert
 
 
@@ -247,6 +247,31 @@ def explain_fallback(term: str, ctx: StoryContext, language: Language) -> Answer
     return AnswerResponse(answer=answer, source="template")
 
 
+WHEN_WHERE_WORDS = ("when", "where", "date", "venue", "ground", "stadium", "kab", "kahan", "कब", "कहां", "कहाँ")
+
+
+def _when_where(ctx: StoryContext, language: Language) -> str:
+    info = ctx.info
+    where, when = where_line(info.venue, info.city), when_line(info.starts_at)
+    if not where and not when:
+        return _pick(
+            language,
+            "The venue and date are not listed for this match.",
+            "Is match ka venue aur date abhi listed nahi hai.",
+            "इस मैच का स्थान और तारीख अभी उपलब्ध नहीं है।",
+        )
+    played = info.status == "replay"
+    en = " ".join(p for p in (f"at {where}" if where else "", f"on {when}" if when else "") if p)
+    hi_parts = " ".join(p for p in (f"{where} mein" if where else "", f"{when} ko" if when else "") if p)
+    hindi_parts = " ".join(p for p in (f"{where} में" if where else "", f"{when} को" if when else "") if p)
+    return _pick(
+        language,
+        f"This match {'was played' if played else 'is'} {en}.",
+        f"Yeh match {hi_parts} {'khela gaya tha' if played else 'hai'}.",
+        f"यह मैच {hindi_parts} {'खेला गया था' if played else 'है'}।",
+    )
+
+
 def ask_fallback(question: str, ctx: StoryContext, language: Language) -> AnswerResponse:
     q = question.lower()
     s = ctx.state
@@ -294,6 +319,8 @@ def ask_fallback(question: str, ctx: StoryContext, language: Language) -> Answer
                 f"यहां से {batting} की जीत की संभावना {prob}% है।",
             )
         return AnswerResponse(answer=answer, source="template")
+    if any(w in q for w in WHEN_WHERE_WORDS):
+        return AnswerResponse(answer=_when_where(ctx, language), source="template")
     if any(w in q for w in ("change", "happen", "hua", "हुआ", "just")):
         if ctx.moments:
             m = ctx.moments[-1]

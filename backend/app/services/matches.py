@@ -56,7 +56,12 @@ class MatchService:
         timeline = await self.get_timeline(match_id)
         if timeline is None:
             return None
-        return TimelineResponse(match_id=match_id, balls=timeline.chase, moments=timeline.moments)
+        return TimelineResponse(
+            match_id=match_id,
+            balls=timeline.chase,
+            moments=timeline.moments,
+            first_innings=timeline.first_innings,
+        )
 
     async def get_players(self, match_id: str, ball_index: int | None = None) -> PlayersResponse:
         provider = self._provider(match_id)

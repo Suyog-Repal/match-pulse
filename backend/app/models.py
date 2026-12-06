@@ -128,12 +128,15 @@ class KeyDuel(BaseModel):
 
 
 class PlayerStats(BaseModel):
+    batted: bool = False
     runs: int = 0
     balls: int = 0
     fours: int = 0
     sixes: int = 0
     out: bool = False
+    how_out: str | None = None  # plain words, e.g. "Caught by X off Y"
     legal_balls_bowled: int = 0
+    maidens: int = 0
     runs_conceded: int = 0
     wickets: int = 0
     stat_line: str = ""
@@ -235,8 +238,9 @@ class LiveState(BaseModel):
 
 class TimelineResponse(BaseModel):
     match_id: str
-    balls: list[BallState]
+    balls: list[BallState]  # the chase
     moments: list[Moment]
+    first_innings: list[BallState] = Field(default_factory=list)  # complete before the chase starts
 
 
 class PlayerCard(BaseModel):

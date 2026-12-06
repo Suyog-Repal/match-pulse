@@ -5,6 +5,7 @@ import json
 import pytest
 
 from app.llm.client import LLMUnavailable, Tier
+from app.llm.context import when_line
 from app.llm.prompts import catchup_prompt
 from app.models import AskRequest, CatchupRequest
 from app.services.ai import StoryService
@@ -137,3 +138,26 @@ async def test_final_ball_is_not_rounded_and_the_brief_tells_how_it_ended() -> N
     assert "past tense" in catchup_prompt(facts) and "from here" not in catchup_prompt(facts)
     mid, _ = await service.context(THRILLER, timeline.chase[0].i)
     assert "from here" in catchup_prompt(mid.facts())
+
+
+@pytest.mark.anyio
+async def test_facts_say_when_and_where_and_the_template_answers_it() -> None:
+    ctx, _ = await _service(FakeLLM([GOOD])).context(THRILLER, 230)
+    facts = ctx.facts()
+    assert facts["date"] == "27 February 2026"
+    assert facts["venue"] == "R Premadasa Stadium, Colombo"  # the city is already in the ground's name
+    assert facts["toss"] == "New Zealand won the toss and chose to bat"
+    ipl, _ = await _service(FakeLLM([GOOD])).context("replay-1181764", 230)
+    assert ipl.facts()["venue"] == "MA Chidambaram Stadium, Chennai"
+
+    llm = FakeLLM([LLMUnavailable("down")])
+    result = await _service(llm).ask(
+        AskRequest(match_id=THRILLER, ball_index=230, question="When was this match?")
+    )
+    assert result.answer == "This match was played at R Premadasa Stadium, Colombo on 27 February 2026."
+
+
+def test_when_line_reads_dates_and_provider_timestamps() -> None:
+    assert when_line("2019-05-07") == "7 May 2019"
+    assert when_line("2026-12-06T14:00:00") == "6 December 2026, 14:00 GMT"
+    assert when_line(None) is None and when_line("soon") is None

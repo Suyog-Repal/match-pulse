@@ -166,12 +166,16 @@ export interface KeyDuel {
 }
 
 export interface PlayerStats {
+  batted: boolean;
   runs: number;
   balls: number;
   fours: number;
   sixes: number;
   out: boolean;
+  /** Plain words, e.g. "Caught by X off Y". */
+  how_out: string | null;
   legal_balls_bowled: number;
+  maidens: number;
   runs_conceded: number;
   wickets: number;
   stat_line: string;
@@ -230,8 +234,11 @@ export interface AnswerResponse {
 
 export interface TimelineResponse {
   match_id: string;
+  /** The chase. */
   balls: BallState[];
   moments: Moment[];
+  /** Complete before the chase starts, so showing it gives nothing away. */
+  first_innings: BallState[];
 }
 
 export interface ApiErrorBody {

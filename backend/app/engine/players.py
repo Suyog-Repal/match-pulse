@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from app.engine.state import NON_BOWLER_DISMISSALS, bowler_overs
-from app.models import BallState, KeyDuel, PlayerStats
+from app.models import BallState, Dismissal, KeyDuel, PlayerStats
 
 
 def involved_players(s: BallState) -> set[str]:
@@ -38,6 +38,24 @@ def impact_scores(innings: Iterable[list[BallState]], openings: Iterable[float])
     return {name: round(value / top * 100, 1) for name, value in totals.items()}
 
 
+def how_out(dismissal: Dismissal, bowler: str) -> str:
+    """A dismissal in plain words: "Caught by X off Y", "Bowled by Y", "Run out (X)"."""
+    kind, fielder = dismissal.kind, ", ".join(dismissal.fielders)
+    if kind == "caught":
+        return f"Caught by {fielder} off {bowler}" if fielder else f"Caught off {bowler}"
+    if kind == "caught and bowled":
+        return f"Caught and bowled by {bowler}"
+    if kind == "bowled":
+        return f"Bowled by {bowler}"
+    if kind == "lbw":
+        return f"LBW to {bowler}"
+    if kind == "stumped":
+        return f"Stumped by {fielder} off {bowler}" if fielder else f"Stumped off {bowler}"
+    if kind == "run out":
+        return f"Run out ({fielder})" if fielder else "Run out"
+    return kind.capitalize()
+
+
 @dataclass
 class _Bowling:
     legal: int = 0
@@ -49,19 +67,26 @@ class _Bowling:
 def player_stats(states: Iterable[BallState]) -> dict[str, PlayerStats]:
     """Batting and bowling figures as of the last state given."""
     batting: dict[str, PlayerStats] = {}
+    dismissed: dict[str, str] = {}
     bowling: dict[str, _Bowling] = defaultdict(_Bowling)
     over_runs: dict[tuple[int, int, str], int] = defaultdict(int)
     over_legal: dict[tuple[int, int, str], int] = defaultdict(int)
     for s in states:
         for b in s.batters:
-            batting[b.name] = PlayerStats(runs=b.runs, balls=b.balls, fours=b.fours, sixes=b.sixes, out=b.out)
-        if s.dismissal and s.dismissal.player_out in batting:
-            batting[s.dismissal.player_out].out = True
+            batting[b.name] = PlayerStats(
+                batted=True, runs=b.runs, balls=b.balls, fours=b.fours, sixes=b.sixes, out=b.out
+            )
+        if s.dismissal:
+            dismissed[s.dismissal.player_out] = how_out(s.dismissal, s.bowler.name)
         prev_runs = bowling[s.bowler.name].runs
         key = (s.innings, s.over_no, s.bowler.name)
         over_runs[key] += s.bowler.runs - prev_runs
         over_legal[key] += s.event not in ("wd", "nb")
         bowling[s.bowler.name] = _Bowling(s.bowler.legal_balls, s.bowler.runs, s.bowler.wickets)
+    for name, line in dismissed.items():
+        if name in batting:
+            batting[name].out = True
+            batting[name].how_out = line
     for key, legal in over_legal.items():
         if legal == 6 and over_runs[key] == 0:
             bowling[key[2]].maidens += 1
@@ -81,7 +106,12 @@ def player_stats(states: Iterable[BallState]) -> dict[str, PlayerStats]:
                 f"{bowler_overs(bowl.legal)}-{bowl.maidens}-{bowl.runs}-{bowl.wickets} Econ {econ:.1f}"
             )
             stats = stats.model_copy(
-                update={"legal_balls_bowled": bowl.legal, "runs_conceded": bowl.runs, "wickets": bowl.wickets}
+                update={
+                    "legal_balls_bowled": bowl.legal,
+                    "maidens": bowl.maidens,
+                    "runs_conceded": bowl.runs,
+                    "wickets": bowl.wickets,
+                }
             )
         result[name] = stats.model_copy(update={"stat_line": " | ".join(lines)})
     return result

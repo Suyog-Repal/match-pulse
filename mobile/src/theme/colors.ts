@@ -41,3 +41,44 @@ export function darken(hex: string, amount: number): string {
   };
   return `#${[16, 8, 0].map((s) => mix(s).toString(16).padStart(2, '0')).join('')}`;
 }
+
+function channels(hex: string): [number, number, number] {
+  const value = parseInt(hex.replace('#', ''), 16);
+  return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+}
+
+function toHex([r, g, b]: [number, number, number]): string {
+  return `#${[r, g, b].map((c) => Math.round(c).toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** WCAG relative luminance. */
+function luminance(hex: string): number {
+  const [r, g, b] = channels(hex).map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+const MIN_CONTRAST = 3;
+const MIN_DISTANCE = 90;
+
+/** Lifts a dark team colour toward white until it stands out on the background (3:1, as for chart marks). */
+function readable(hex: string): string {
+  const bg = luminance(colors.background);
+  let rgb = channels(hex);
+  for (let step = 0; step < 10 && (luminance(toHex(rgb)) + 0.05) / (bg + 0.05) < MIN_CONTRAST; step++) {
+    rgb = rgb.map((c) => c + (255 - c) * 0.15) as [number, number, number];
+  }
+  return toHex(rgb);
+}
+
+/** Colours for two teams in a chart: each visible on the dark background, and never two near-identical reds. */
+export function teamChartColors(first: string, second: string): [string, string] {
+  const a = readable(first);
+  const b = readable(second);
+  const [ar, ag, ab] = channels(a);
+  const [br, bg, bb] = channels(b);
+  const close = Math.hypot(ar - br, ag - bg, ab - bb) < MIN_DISTANCE;
+  return [a, close ? (a === colors.info ? colors.tensionMid : colors.info) : b];
+}

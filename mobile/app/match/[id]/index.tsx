@@ -1,4 +1,4 @@
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { BallIcon } from '../../../src/components/icons';
 import { startsAtLabel } from '../../../src/components/MatchCard';
@@ -9,9 +9,12 @@ import { SixBurst, WicketFlash } from '../../../src/components/pulse/Celebration
 import { MomentsFeed } from '../../../src/components/pulse/MomentsFeed';
 import { NextMoment } from '../../../src/components/pulse/NextMoment';
 import { OverStrip } from '../../../src/components/pulse/OverStrip';
+import { RunsChart } from '../../../src/components/pulse/RunsChart';
 import { Scoreboard } from '../../../src/components/pulse/Scoreboard';
 import { TensionGauge } from '../../../src/components/pulse/TensionGauge';
 import { WhyItMatters } from '../../../src/components/pulse/WhyItMatters';
+import { WinBar } from '../../../src/components/pulse/WinBar';
+import { WinChart } from '../../../src/components/pulse/WinChart';
 import { WormChart } from '../../../src/components/pulse/WormChart';
 import { SkeletonBlock } from '../../../src/components/Skeleton';
 import { StateMessage } from '../../../src/components/StateMessage';
@@ -20,7 +23,7 @@ import { useMatchId } from '../../../src/match/MatchIdContext';
 import { useMatchFeed } from '../../../src/match/useMatchFeed';
 import { useSettings } from '../../../src/state/settings';
 import { colors } from '../../../src/theme/colors';
-import { radius, space, type } from '../../../src/theme/tokens';
+import { radius, space } from '../../../src/theme/tokens';
 
 function PulseSkeleton() {
   return (
@@ -69,6 +72,8 @@ export default function PulseTab() {
   }
 
   const decisive = [...feed.moments].reverse().find(isDecisive);
+  const battingFirst = info.teams.find((t) => t.code === info.batting_first);
+  const chasing = info.teams.find((t) => t.code === info.chasing);
   const jumps = feed.replay?.jumps ?? 0;
   return (
     <View style={styles.screen}>
@@ -79,9 +84,7 @@ export default function PulseTab() {
           <View style={styles.gaugeWrap}>
             <SixBurst ball={feed.ball} jumps={jumps} haptics={haptics} />
             <TensionGauge tension={feed.tension} label={feed.tensionLabel} shimmerKey={decisive?.i ?? -1} />
-            <Text style={styles.winProb}>
-              {board.batting} chance to win: {Math.round(feed.winProb * 100)}%
-            </Text>
+            <WinBar teams={info.teams} batting={board.batting} winProb={feed.winProb} />
           </View>
           {feed.ballLevel && feed.ball && <OverStrip balls={feed.balls} current={feed.ball} />}
           <WhyItMatters
@@ -93,6 +96,23 @@ export default function PulseTab() {
           {feed.replay && <NextMoment next={feed.nextMoment} replay={feed.replay} />}
           {feed.ballLevel && feed.balls.length > 0 && (
             <WormChart balls={feed.balls} moments={feed.moments} language={language} />
+          )}
+          {battingFirst && chasing && feed.firstInnings.length > 0 && (
+            <>
+              <WinChart
+                first={battingFirst}
+                second={chasing}
+                firstInnings={feed.firstInnings}
+                chase={feed.balls}
+              />
+              <RunsChart
+                first={battingFirst}
+                second={chasing}
+                firstInnings={feed.firstInnings}
+                chase={feed.balls}
+                target={info.target}
+              />
+            </>
           )}
           <MomentsFeed moments={feed.moments} language={language} />
           <MatchOverview info={info} />
@@ -107,5 +127,4 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { padding: space.lg, gap: space.lg },
   gaugeWrap: { alignItems: 'center', paddingTop: space.sm, gap: space.xs },
-  winProb: { ...type.small, color: colors.muted },
 });

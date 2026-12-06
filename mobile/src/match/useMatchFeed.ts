@@ -46,6 +46,8 @@ export interface MatchFeed {
   ball: BallState | null;
   /** Balls bowled so far in the chase, oldest first. */
   balls: BallState[];
+  /** Every first-innings ball (ball-level matches only); it is over before the chase starts. */
+  firstInnings: BallState[];
   /** Moments the fan has reached, oldest first. */
   moments: Moment[];
   latestMoment: Moment | null;
@@ -118,6 +120,7 @@ export function useMatchFeed(matchId: string): MatchFeed {
       winProb: 0.5,
       ball: null,
       balls: [],
+      firstInnings: [],
       moments: [],
       latestMoment: null,
       nextMoment: null,
@@ -157,6 +160,7 @@ export function useMatchFeed(matchId: string): MatchFeed {
         winProb: ball.win_prob,
         ball,
         balls: timeline.balls.slice(0, position + 1),
+        firstInnings: timeline.first_innings,
         moments,
         latestMoment: moments.at(-1) ?? null,
         nextMoment: timeline.moments.find((m) => m.i > ball.i) ?? null,
@@ -194,6 +198,7 @@ export function useMatchFeed(matchId: string): MatchFeed {
       winProb: live.win_prob,
       ball,
       balls,
+      firstInnings: timeline?.first_innings ?? [],
       moments,
       latestMoment: moments.at(-1) ?? live.latest_moment,
       nextMoment: null,

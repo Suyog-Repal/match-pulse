@@ -1,6 +1,7 @@
 """The compact, fact-only payload the storyteller sees. Never the whole timeline."""
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from app.engine.moments import pct
@@ -8,6 +9,25 @@ from app.models import BallState, LiveState, MatchInfo, Moment
 
 RECENT_BALLS = 12
 MAX_MOMENTS = 5
+
+
+def when_line(starts_at: str | None) -> str | None:
+    """ "2019-05-07" -> "7 May 2019"; a provider timestamp also gets its GMT start time."""
+    if not starts_at:
+        return None
+    try:
+        moment = datetime.fromisoformat(starts_at.removesuffix("Z"))
+    except ValueError:
+        return None
+    day = f"{moment.day} {moment:%B %Y}"
+    return day if len(starts_at) <= 10 else f"{day}, {moment:%H:%M} GMT"
+
+
+def where_line(venue: str | None, city: str | None) -> str | None:
+    """The ground with its city, unless the ground's name already carries it."""
+    if venue and city and city.lower() not in venue.lower():
+        return f"{venue}, {city}"
+    return venue or city
 
 
 @dataclass(frozen=True)
@@ -78,12 +98,18 @@ class StoryContext:
             bw = s.ball.bowler
             now["bowler"] = f"{bw.name} {bw.overs}-{bw.runs}-{bw.wickets}"
 
+        info = self.info
         facts: dict[str, Any] = {
-            "match": f"{self.info.teams[0].name} vs {self.info.teams[1].name}, {self.info.tournament}",
-            "venue": self.info.venue,
+            "match": f"{info.teams[0].name} vs {info.teams[1].name}, {info.tournament}",
             "coverage": "ball by ball" if s.coverage == "ball" else "score updates only",
             "now": now,
         }
+        for key, value in (("date", when_line(info.starts_at)), ("venue", where_line(info.venue, info.city))):
+            if value:
+                facts[key] = value
+        if info.toss is not None:
+            choice = "bat" if info.toss.decision.lower().startswith("bat") else "bowl"
+            facts["toss"] = f"{self.team_name(info.toss.winner)} won the toss and chose to {choice}"
         if self.first_innings_line and s.innings == 2:
             facts["first_innings"] = self.first_innings_line
         if self.recent:

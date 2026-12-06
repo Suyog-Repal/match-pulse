@@ -1,13 +1,13 @@
 import { useCallback, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
+  type HostInstance,
   type ScrollViewInstance,
 } from 'react-native';
 
@@ -47,6 +47,14 @@ export default function ExplainTab() {
   const [thread, setThread] = useState<ChatEntry[]>([]);
   const nextId = useRef(0);
   const scroller = useRef<ScrollViewInstance>(null);
+  const shell = useRef<HostInstance>(null);
+  // KeyboardAvoidingView measures itself against its parent, but the keyboard reports a screen position.
+  // The match header sits above this tab, so pass its on-screen top as the offset.
+  const [top, setTop] = useState(0);
+  const showLatest = () => {
+    if (thread.length > 0) scroller.current?.scrollToEnd({ animated: true });
+  };
+  const measureTop = () => shell.current?.measureInWindow((_x, y) => setTop(y));
 
   const position = feed.askAt;
   const busy = thread.some((e) => e.status === 'pending');
@@ -94,80 +102,86 @@ export default function ExplainTab() {
   if (!feed.info && !feed.isPending) return <MatchLoadError error={feed.error} onRetry={feed.refetch} />;
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView
-        ref={scroller}
-        style={styles.flex}
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
-        onContentSizeChange={() => {
-          if (thread.length > 0) scroller.current?.scrollToEnd({ animated: true });
-        }}
-      >
-        <OfflineBanner />
-        <View style={styles.header}>
-          <Text style={styles.title} accessibilityRole="header">
-            Explain
-          </Text>
-          <Text style={styles.subtitle}>Cricket in plain words, using this match as the example.</Text>
-        </View>
-        <View style={styles.group}>
-          <Text style={styles.label}>TAP A TERM</Text>
-          <View style={styles.chips}>
-            {TERMS.map((term) => (
-              <Chip key={term} label={term} selected={false} onPress={() => ask('term', term)} />
-            ))}
-          </View>
-        </View>
-        {thread.length === 0 ? (
-          <Text style={styles.empty}>
-            Or ask the match anything below. Answers only use what has happened so far, so no spoilers.
-          </Text>
-        ) : (
-          <View style={styles.thread}>
-            {thread.map((entry) => (
-              <ChatBubble key={entry.id} entry={entry} onRetry={retry} />
-            ))}
-          </View>
-        )}
-      </ScrollView>
-
-      <View style={styles.composer}>
+    <View ref={shell} style={styles.flex} onLayout={measureTop}>
+      {/* Edge-to-edge Android no longer resizes the window for the keyboard, so both platforms pad. */}
+      <KeyboardAvoidingView style={styles.flex} behavior="padding" keyboardVerticalOffset={top}>
         <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.suggestions}
+          ref={scroller}
+          style={styles.flex}
+          contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
+          onContentSizeChange={showLatest}
+          onLayout={showLatest}
         >
-          {SUGGESTIONS.map((q) => (
-            <Chip key={q} label={q} selected={false} onPress={() => ask('question', q)} />
-          ))}
+          <OfflineBanner />
+          <View style={styles.header}>
+            <Text style={styles.title} accessibilityRole="header">
+              Explain
+            </Text>
+            <Text style={styles.subtitle}>Cricket in plain words, using this match as the example.</Text>
+          </View>
+          <View style={styles.group}>
+            <Text style={styles.label}>TAP A TERM</Text>
+            <View style={styles.chips}>
+              {TERMS.map((term) => (
+                <Chip key={term} label={term} selected={false} onPress={() => ask('term', term)} />
+              ))}
+            </View>
+          </View>
+          {thread.length === 0 ? (
+            <Text style={styles.empty}>
+              Or ask the match anything below. Answers only use what has happened so far, so no spoilers.
+            </Text>
+          ) : (
+            <View style={styles.thread}>
+              {thread.map((entry) => (
+                <ChatBubble key={entry.id} entry={entry} onRetry={retry} />
+              ))}
+            </View>
+          )}
         </ScrollView>
-        <View style={styles.inputRow}>
-          <TextInput
-            value={draft}
-            onChangeText={setDraft}
-            onSubmitEditing={submit}
-            placeholder="Ask the match"
-            placeholderTextColor={colors.muted}
-            maxLength={MAX_QUESTION}
-            returnKeyType="send"
-            style={styles.input}
-            accessibilityLabel="Ask the match a question"
-          />
-          <Pressable
-            onPress={submit}
-            disabled={!canSend}
-            accessibilityRole="button"
-            accessibilityLabel="Send question"
-            accessibilityState={{ disabled: !canSend }}
-            style={({ pressed }) => [styles.send, !canSend && styles.sendDisabled, pressed && styles.pressed]}
+
+        <View style={styles.composer}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.suggestions}
+            keyboardShouldPersistTaps="handled"
           >
-            <Text style={styles.sendText}>Ask</Text>
-          </Pressable>
+            {SUGGESTIONS.map((q) => (
+              <Chip key={q} label={q} selected={false} onPress={() => ask('question', q)} />
+            ))}
+          </ScrollView>
+          <View style={styles.inputRow}>
+            <TextInput
+              value={draft}
+              onChangeText={setDraft}
+              onSubmitEditing={submit}
+              placeholder="Ask the match"
+              placeholderTextColor={colors.muted}
+              maxLength={MAX_QUESTION}
+              returnKeyType="send"
+              style={styles.input}
+              accessibilityLabel="Ask the match a question"
+            />
+            <Pressable
+              onPress={submit}
+              disabled={!canSend}
+              accessibilityRole="button"
+              accessibilityLabel="Send question"
+              accessibilityState={{ disabled: !canSend }}
+              style={({ pressed }) => [
+                styles.send,
+                !canSend && styles.sendDisabled,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.sendText}>Ask</Text>
+            </Pressable>
+          </View>
         </View>
-      </View>
-    </KeyboardAvoidingView>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
