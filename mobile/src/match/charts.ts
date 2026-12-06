@@ -36,18 +36,18 @@ export function overPoints(balls: BallState[]): OverPoint[] {
 }
 
 export interface WinPoint {
-  /** Legal balls since the start of the match: 0 to 240. */
+  /** Legal balls into the chase: 0 to 120. */
   x: number;
   /** Chance that the side batting first wins, 0 to 1. */
   first: number;
 }
 
-/** win_prob on a ball is the batting side's chance, so the chase flips it to the side batting first. */
-export function winPoints(firstInnings: BallState[], chase: BallState[]): WinPoint[] {
-  return [
-    ...firstInnings.map((b) => ({ x: INNINGS_BALLS - b.balls_left, first: b.win_prob })),
-    ...chase.map((b) => ({ x: 2 * INNINGS_BALLS - b.balls_left, first: 1 - b.win_prob })),
-  ];
+/**
+ * Chase only: that is where the win model is calibrated. win_prob on a chase ball is the chasing side's
+ * chance, so it is flipped to the side batting first.
+ */
+export function winPoints(chase: BallState[]): WinPoint[] {
+  return chase.map((b) => ({ x: INNINGS_BALLS - b.balls_left, first: 1 - b.win_prob }));
 }
 
 /** "17.2" from legal balls. */

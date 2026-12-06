@@ -14,23 +14,22 @@ interface Props {
   /** Batting first, then chasing. */
   first: Team;
   second: Team;
-  firstInnings: BallState[];
   /** Chase balls the fan has reached. */
   chase: BallState[];
 }
 
 /**
- * Both teams' chance of winning across the match: above the middle line the side batting first is ahead,
- * below it the chasing side is. X spans both full innings, so the length of the line never hints at the end.
+ * Both teams' chance of winning through the chase: above the middle line the side batting first is ahead,
+ * below it the chasing side is. X spans all 20 overs, so the length of the line never hints at the end.
  */
-export function WinChart({ first, second, firstInnings, chase }: Props) {
+export function WinChart({ first, second, chase }: Props) {
   const [width, setWidth] = useState(0);
   const onLayout = (e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width);
   const [firstColor, secondColor] = teamChartColors(first.color, second.color);
-  const points = winPoints(firstInnings, chase);
+  const points = winPoints(chase);
   const last = points.at(-1);
 
-  const x = (balls: number) => PAD + ((width - PAD * 2) * balls) / (INNINGS_BALLS * 2);
+  const x = (balls: number) => PAD + ((width - PAD * 2) * balls) / INNINGS_BALLS;
   const y = (chance: number) => PAD + (HEIGHT - PAD * 2) * (1 - chance);
   const mid = y(0.5);
   const line = points.map((p, k) => `${k === 0 ? 'M' : 'L'} ${x(p.x).toFixed(1)} ${y(p.first).toFixed(1)}`);
@@ -40,7 +39,7 @@ export function WinChart({ first, second, firstInnings, chase }: Props) {
       : '';
   const firstNow = last ? Math.round(last.first * 100) : 50;
   const summary =
-    `Chance to win across the match. ${first.name} batted first and ${second.name} are chasing. ` +
+    `Chance to win through the chase. ${first.name} batted first and ${second.name} are chasing. ` +
     `Now ${first.code} ${firstNow}%, ${second.code} ${100 - firstNow}%.`;
 
   return (
@@ -90,13 +89,6 @@ export function WinChart({ first, second, firstInnings, chase }: Props) {
               </>
             )}
             <Line x1={PAD} x2={width - PAD} y1={mid} y2={mid} stroke={colors.border} strokeDasharray="4 6" />
-            <Line
-              x1={x(INNINGS_BALLS)}
-              x2={x(INNINGS_BALLS)}
-              y1={PAD}
-              y2={HEIGHT - PAD}
-              stroke={withAlpha(colors.muted, 0.5)}
-            />
             <Path
               d={line.join(' ')}
               stroke={colors.text}
@@ -108,8 +100,11 @@ export function WinChart({ first, second, firstInnings, chase }: Props) {
         )}
       </View>
       <View style={styles.axis}>
-        <Text style={styles.axisText}>{first.code} batting</Text>
-        <Text style={styles.axisText}>{second.code} chasing</Text>
+        <Text style={styles.axisText}>Over 1</Text>
+        <Text style={styles.axisText}>
+          {second.code} chasing {first.code}&apos;s total
+        </Text>
+        <Text style={styles.axisText}>Over 20</Text>
       </View>
     </View>
   );
@@ -128,6 +123,6 @@ const styles = StyleSheet.create({
   legend: { flexDirection: 'row', gap: space.lg },
   key: { ...type.small, fontFamily: fonts.semibold },
   chart: { height: HEIGHT },
-  axis: { flexDirection: 'row', justifyContent: 'space-around' },
+  axis: { flexDirection: 'row', justifyContent: 'space-between' },
   axisText: { ...type.small, fontSize: 11, color: colors.muted },
 });

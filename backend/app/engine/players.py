@@ -201,6 +201,8 @@ def player_insight(stats: PlayerStats | None, impact: float, tag: str | None) ->
         line = f"made {stats.runs} off {stats.balls} before falling."
     elif tag == "On strike":
         line = f"on strike with {stats.runs} off {stats.balls}."
-    else:
+    elif tag == "Non-striker":
         line = f"{stats.runs} off {stats.balls} and still there."
+    else:  # not out, but no longer at the crease: their innings is over
+        line = f"{stats.runs} not out off {stats.balls}."
     return lead + line if lead else line[0].upper() + line[1:]

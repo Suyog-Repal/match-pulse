@@ -3,7 +3,7 @@ import { StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import Svg, { Circle, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 
 import type { BallState, Team } from '../../api/types';
-import { overPoints, type OverPoint } from '../../match/charts';
+import { INNINGS_BALLS, overPoints, oversFromBalls, type OverPoint } from '../../match/charts';
 import { colors, teamChartColors } from '../../theme/colors';
 import { fonts, radius, space, type } from '../../theme/tokens';
 import { Chip } from '../Chip';
@@ -36,7 +36,9 @@ interface Props {
 
 function scoreLine(side: Side): string {
   const last = side.balls.at(-1);
-  return last ? `${last.score}/${last.wickets} (${last.over} ov)` : 'yet to bat';
+  if (!last) return 'yet to bat';
+  const overs = oversFromBalls(INNINGS_BALLS - last.balls_left).replace(/\.0$/, '');
+  return `${last.score}/${last.wickets} (${overs} ov)`;
 }
 
 /** A tidy top for the y axis: the next multiple of `step` at or above `value`. */
@@ -46,7 +48,7 @@ function ceilTo(value: number, step: number): number {
 
 /**
  * How each side scored: runs in every over (bars) or the running total (lines), for both teams or one.
- * Red dots mark wickets. The chase is drawn only up to the fan's position.
+ * White dots mark wickets (white, so they show on every team colour). The chase is drawn only up to the fan's position.
  */
 export function RunsChart({ first, second, firstInnings, chase, target }: Props) {
   const [width, setWidth] = useState(0);
@@ -184,7 +186,12 @@ export function RunsChart({ first, second, firstInnings, chase, target }: Props)
                   });
                 })
               : shown.map((s) => {
-                  const pts = [{ over: 0, total: 0, wickets: 0 }, ...s.overs];
+                  // An over still in progress ends at the latest ball, not at the end of the over.
+                  const bowledOvers = (INNINGS_BALLS - (s.balls.at(-1)?.balls_left ?? INNINGS_BALLS)) / 6;
+                  const pts = [
+                    { over: 0, total: 0, wickets: 0 },
+                    ...s.overs.map((o) => ({ ...o, over: Math.min(o.over, bowledOvers) })),
+                  ];
                   const px = (over: number) => LEFT + slot * over;
                   const d = pts
                     .map((o, k) => `${k === 0 ? 'M' : 'L'} ${px(o.over).toFixed(1)} ${y(o.total).toFixed(1)}`)
@@ -194,7 +201,7 @@ export function RunsChart({ first, second, firstInnings, chase, target }: Props)
                       key={s.team.code}
                       d={d}
                       color={s.color}
-                      wickets={s.overs
+                      wickets={pts
                         .filter((o) => o.wickets > 0)
                         .map((o) => ({ cx: px(o.over), cy: y(o.total) }))}
                     />
@@ -205,7 +212,7 @@ export function RunsChart({ first, second, firstInnings, chase, target }: Props)
       </View>
       <Text style={styles.note}>
         {mode === 'per-over' ? 'Each bar is one over. ' : 'Total runs after each over. '}
-        Red dots are wickets.{showTarget ? ' The dashed line is the target.' : ''}
+        White dots are wickets.{showTarget ? ' The dashed line is the target.' : ''}
       </Text>
     </View>
   );
@@ -230,7 +237,15 @@ function OverBar({
     <>
       <Rect x={x} y={top} width={w} height={Math.max(base - top, 1)} fill={color} rx={1.5} />
       {Array.from({ length: wickets }, (_, k) => (
-        <Circle key={k} cx={x + w / 2} cy={top - 5 - k * 7} r={3} fill={colors.ballRed} />
+        <Circle
+          key={k}
+          cx={x + w / 2}
+          cy={top - 6 - k * 8}
+          r={3.5}
+          fill={colors.text}
+          stroke={colors.surface}
+          strokeWidth={1}
+        />
       ))}
     </>
   );
@@ -254,7 +269,7 @@ function TotalLine({
           cx={w.cx}
           cy={w.cy}
           r={4}
-          fill={colors.ballRed}
+          fill={colors.text}
           stroke={colors.surface}
           strokeWidth={1.5}
         />

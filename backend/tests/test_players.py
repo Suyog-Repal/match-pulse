@@ -1,4 +1,4 @@
-from app.engine.players import how_out, impact_scores, key_duel, player_stats
+from app.engine.players import how_out, impact_scores, key_duel, player_insight, player_stats
 from app.engine.timeline import analyse_chase
 from app.models import BallState, Dismissal
 from tests.helpers import ball
@@ -80,3 +80,9 @@ def test_insights_are_specific_to_the_player() -> None:
     # an all-rounder batting right now is described by the innings, not earlier bowling
     allrounder = PlayerStats(runs=32, balls=18, legal_balls_bowled=24, runs_conceded=23, wickets=2)
     assert "32 off 18" in player_insight(allrounder, 76.0, "On strike")
+
+
+def test_insight_says_not_out_once_the_innings_is_over() -> None:
+    stats = player_stats(_chase())["A"]
+    assert player_insight(stats, 10, "Non-striker") == "12 off 5 and still there."
+    assert player_insight(stats, 10, None) == "12 not out off 5."

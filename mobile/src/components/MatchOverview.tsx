@@ -2,6 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import type { MatchInfo } from '../api/types';
 import { playedOn } from '../match/format';
+import { readableBowlingLine } from '../match/playerFormat';
 import { colors } from '../theme/colors';
 import { radius, space, type } from '../theme/tokens';
 
@@ -48,7 +49,7 @@ export function MatchOverview({ info }: { info: MatchInfo }) {
           <Row key={`bat-${b.name}`} label={b.name} value={b.line} />
         ))}
         {fi?.top_bowlers.map((b) => (
-          <Row key={`bowl-${b.name}`} label={b.name} value={b.line} />
+          <Row key={`bowl-${b.name}`} label={b.name} value={readableBowlingLine(b.line)} />
         ))}
       </View>
     </View>
@@ -67,7 +68,7 @@ const styles = StyleSheet.create({
   },
   cardTitle: { ...type.bodyStrong, color: colors.text, marginBottom: space.xs },
   row: { flexDirection: 'row', justifyContent: 'space-between', gap: space.lg },
-  rowLabel: { ...type.small, color: colors.muted, flexShrink: 1 },
+  rowLabel: { ...type.small, color: colors.muted, flexShrink: 0 },
   rowValue: { ...type.small, color: colors.text, textAlign: 'right', flexShrink: 1 },
   note: {
     borderRadius: radius.card,

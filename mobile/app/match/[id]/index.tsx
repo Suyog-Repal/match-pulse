@@ -99,12 +99,7 @@ export default function PulseTab() {
           )}
           {battingFirst && chasing && feed.firstInnings.length > 0 && (
             <>
-              <WinChart
-                first={battingFirst}
-                second={chasing}
-                firstInnings={feed.firstInnings}
-                chase={feed.balls}
-              />
+              <WinChart first={battingFirst} second={chasing} chase={feed.balls} />
               <RunsChart
                 first={battingFirst}
                 second={chasing}

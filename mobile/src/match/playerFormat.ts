@@ -49,3 +49,9 @@ export function figuresSentence(stats: PlayerStats): string {
   }
   return parts.length ? parts.join('; ') : 'Yet to bat or bowl';
 }
+
+/** "4-0-14-2 Econ 3.5" (overs-maidens-runs-wickets, as stored with replays) -> "2/14 (4) · Econ 3.5". */
+export function readableBowlingLine(line: string): string {
+  const m = line.match(/^(\d+(?:\.\d)?)-(\d+)-(\d+)-(\d+) Econ ([\d.]+)$/);
+  return m ? `${m[4]}/${m[3]} (${m[1]}) · Econ ${m[5]}` : line;
+}
